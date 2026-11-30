@@ -7,7 +7,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Badge, Checkbox, ProgressBar, EmptyState, useToast } from "@/components/ui";
 import { DataTable, TODAS_LAS_FILAS } from "@/components/data-table";
 import { DestinoLinea } from "@/components/destino-linea";
-import { IconChevronDown, IconDescargar } from "@/components/icons";
+import { IconCheck, IconChevronDown, IconDescargar } from "@/components/icons";
 import { useStore } from "@/lib/store";
 import { useSoloMias } from "@/lib/use-solo-mias";
 import { useVariantes } from "@/lib/use-variantes";
@@ -98,6 +98,35 @@ function CeldaEnvio({ orden }: { orden: Orden }) {
   );
 }
 
+// La misma marca de "¿ya se la mandé?" en la lista DENSA de Compras: "✓ Enviada" o
+// "● Sin enviar", y tocarla pone o quita la marca (como el check de la celda de arriba).
+// El PDF se baja desde el panel de la orden, que en esa pantalla se abre al lado.
+function CeldaEnvioMini({ orden }: { orden: Orden }) {
+  const { marcarEnviadaProveedor } = useStore();
+  const toast = useToast();
+  const [ocupado, setOcupado] = useState(false);
+  if (!vaAlProveedor(orden)) {
+    return <span className="ds-muted" title="Al proveedor solo se le manda una orden aprobada (Lanzada).">—</span>;
+  }
+  const env = orden.envioProveedor;
+  const alternar = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setOcupado(true);
+    try { await marcarEnviadaProveedor(orden.id, !env); }
+    catch (err: any) { toast(`No se pudo marcar ${numeroOrden(orden)}: ${String(err?.message ?? err)}`, "error"); }
+    finally { setOcupado(false); }
+  };
+  return (
+    <button type="button" className={`envio-mini${env ? " is-on" : ""}`} aria-pressed={!!env} disabled={ocupado} onClick={alternar}
+      aria-label={env ? `${numeroOrden(orden)}: enviada al proveedor. Quitar la marca` : `${numeroOrden(orden)}: marcar como enviada al proveedor`}
+      title={env
+        ? `Enviada${env.usuario ? ` por ${env.usuario}` : ""} el ${formatDateTime(env.fecha)} · ${env.manual ? "marcada a mano" : "se bajó el PDF"}. Tocá para quitar la marca.`
+        : "Tocá para marcarla como enviada (la que mandaste por otro lado). Bajar el PDF la marca sola."}>
+      {env ? <><IconCheck size={14} />Enviada</> : <><span className="ds-punto envio-mini__punto" aria-hidden />Sin enviar</>}
+    </button>
+  );
+}
+
 // Lista de órdenes reutilizable (Proveeduría / Aprobación / Bodega), sobre DataTable
 // (ordenar, filtrar, columnas, vistas). Toggle "Por proveedor" agrupa las órdenes
 // del mismo proveedor en secciones colapsables con su total por moneda.
@@ -112,6 +141,7 @@ export function OrdenesLista({
   compacta = false,
   seleccionadaId = null,
   onSeleccionar,
+  controlesAntes,
 }: {
   ordenes: Orden[];
   hrefDetalle: (id: string) => string;
@@ -141,6 +171,9 @@ export function OrdenesLista({
   compacta?: boolean;
   seleccionadaId?: string | null;
   onSeleccionar?: (o: Orden) => void;
+  // Compacta: lo que va al principio de la fila de "Solo mis órdenes" (las pastillas
+  // secundarias de la pantalla), para que todo eso quede en un solo renglón.
+  controlesAntes?: React.ReactNode;
 }) {
   const { proveedores, usuario, recepciones } = useStore();
   const router = useRouter();
@@ -206,8 +239,7 @@ export function OrdenesLista({
         const n = tieneBc(o)
           ? <span className="ds-strong ds-nowrap">{o.bcNumber}</span>
           : <span className="ds-muted" title={`N.º interno de la app: ${o.numero}`}>En armado</span>;
-        // Compacta: la fecha va debajo del N.º y no en su propia columna.
-        return compacta ? <div>{n}<div className="ds-muted ds-body-sm ds-nowrap">{formatDate(o.fecha)}</div></div> : n;
+        return n;
       },
     },
     // Dos renglones como máximo y con un ancho que la columna defiende: un nombre largo
@@ -320,9 +352,9 @@ export function OrdenesLista({
     // vez sin darse cuenta y no había forma obvia de traerla de vuelta; el DataTable
     // trata esta marca como columna fija-visible.
     ...(conEnvioProveedor ? [{
-      id: "envio", header: "Al proveedor", meta: { label: "Al proveedor" }, enableSorting: false, enableHiding: false,
+      id: "envio", header: compacta ? "Envío" : "Al proveedor", meta: { label: compacta ? "Envío" : "Al proveedor" }, enableSorting: false, enableHiding: false,
       accessorFn: (o: Orden) => (!vaAlProveedor(o) ? "" : ordenEnviada(o) ? "Enviada" : "Sin enviar"),
-      cell: (c: any) => <CeldaEnvio orden={c.row.original} />,
+      cell: (c: any) => (compacta ? <CeldaEnvioMini orden={c.row.original} /> : <CeldaEnvio orden={c.row.original} />),
     }] : []),
     // Quién hizo el REGISTRO de la(s) recepción(es)/factura(s) — el nombre de Bodega o
     // Contabilidad que la recibió. Distinto de "Creada por" (quien armó la OC). Si se
@@ -391,6 +423,18 @@ export function OrdenesLista({
 
   return (
     <div>
+      {compacta ? (
+        // Compacta: un solo renglón chico con las pastillas secundarias de la pantalla,
+        // "Solo mis órdenes" y "Por proveedor" (que antes era un selector Lista / Por
+        // proveedor de 56 px).
+        <div className="pastillas">
+          {controlesAntes}
+          {filtroMias && usuario && (
+            <Checkbox checked={soloMias} onChange={(e) => elegirMias(e.target.checked)} label="Solo mis órdenes" title={`Las que creó ${usuario}`} />
+          )}
+          <Checkbox checked={agrupar} onChange={(e) => setAgrupar(e.target.checked)} label="Agrupar por proveedor" />
+        </div>
+      ) : (
       <div className="row row--between wrap gap-3" style={{ marginBottom: 12, alignItems: "center" }}>
         <div className="segmented" role="tablist" aria-label="Ver órdenes">
           <button type="button" role="tab" aria-selected={!agrupar} className={`segmented__btn ${!agrupar ? "is-active" : ""}`} onClick={() => setAgrupar(false)}>Lista</button>
@@ -401,6 +445,7 @@ export function OrdenesLista({
             label={<>Solo mis órdenes <span className="ds-muted ds-body-sm">({usuario})</span></>} />
         )}
       </div>
+      )}
 
       {!agrupar ? (
         <DataTable
@@ -409,6 +454,9 @@ export function OrdenesLista({
           tablaKey="ordenes"
           // Las Vistas guardadas se comparten; el armado de columnas de la compacta no.
           claveMemoria={compacta ? "ordenes-compras" : undefined}
+          densa={compacta}
+          filtrosRapidos={compacta ? ["estado", "prov"] : undefined}
+          nombreFilas={["orden", "órdenes"]}
           resumen={resumen}
           pageSizeInicial={deCorrido ? TODAS_LAS_FILAS : undefined}
           columnVisibilityInicial={compacta

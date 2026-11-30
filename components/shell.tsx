@@ -253,8 +253,11 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   // FAB de acción visible → el contenido necesita espacio inferior para no quedar tapado.
   // No en su propia pantalla, ni en flujos de creación/edición, ni en la vista de
   // impresión (ahí el FAB verde se monta encima del documento del proveedor).
+  // Tampoco en Compras (/proveeduria/compras): ahí "Compra directa" va en el encabezado
+  // y el borde derecho es del panel de detalle, al que el flotante le tapaba los botones.
   const showActionFab = !!meta.action && pathname !== meta.action.href
-    && !pathname.includes("/nueva") && !pathname.endsWith("/imprimir") && !pathname.endsWith("/editar");
+    && !pathname.includes("/nueva") && !pathname.endsWith("/imprimir") && !pathname.endsWith("/editar")
+    && pathname !== "/proveeduria/compras";
   // Cuál item del nav está activo (match más largo por href/alt).
   const activeHref = meta.nav
     .map((n) => {
