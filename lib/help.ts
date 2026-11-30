@@ -156,6 +156,7 @@ const ORDEN_DET: HelpEntry = {
     "Si además la solicitud ya no se va a comprar, marcá “Archivar también la solicitud”: queda archivada con el mismo motivo y la misma nota, sin tener que ir a buscarla a otra pantalla.",
     "Una orden con facturas registradas ya no se puede volver a abrir: lo que llegó mal va por devolución.",
     "Si el material ya se recibió y la factura trae otro precio, no hace falta volver a abrirla: “Corregir precio” cambia el precio de lo que todavía no está facturado, en Business Central y acá, sin tocar las recepciones. Pide el motivo; si la orden no necesita aprobación se vuelve a lanzar sola, si no, vuelve a Aprobación.",
+    "Si la orden está bien y el que cambió el precio fue Business Central (pasa, por ejemplo, al cambiarle el almacén a una línea allá), aparece “Reponer precio en BC”: pone en el pedido el precio de la orden, que es el que ya se aprobó. La orden no cambia y, si estaba lanzada, se vuelve a lanzar sola, sin pasar por Aprobación.",
   ],
 };
 const ORDEN_EDITAR: HelpEntry = {

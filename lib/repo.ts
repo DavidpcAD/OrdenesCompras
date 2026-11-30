@@ -1071,6 +1071,28 @@ export async function anotarEncabezadoBc(id: number, detalle: string, usuario: s
   } catch { try { await tx.rollback(); } catch { /* el cambio en BC ya está hecho; la bitácora no lo deshace */ } }
 }
 
+// Algo que la app le hizo al pedido en BC SIN cambiar nada de este lado (hoy: reponer
+// allá el precio de la orden). Lo único que queda acá es la bitácora, y es justamente
+// lo que dice por qué el pedido se reabrió y se volvió a lanzar.
+export async function anotarEnOrden(id: number, tipoMovimiento: string, detalle: string, usuario: string, rol: Role): Promise<void> {
+  const pool = await getPool();
+  const prev = await pedir(pool).input("id", sql.Int, id)
+    .query("SELECT ordenNo, bcNo FROM dbo.OrdenCompra WHERE idOrdenCompra=@id");
+  const row = prev.recordset[0];
+  if (!row) return;
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    await logMov(tx, {
+      entidad: "orden", idEntidad: id, documentoNo: row.ordenNo ?? "",
+      tipoMovimiento,
+      detalle: `${row.bcNo ? `${row.bcNo}: ` : ""}${detalle}`.slice(0, 3900),
+      usuario, rol,
+    });
+    await tx.commit();
+  } catch (e) { try { await tx.rollback(); } catch { /* nada que deshacer */ } throw e; }
+}
+
 // Un intento de registrar/recibir/facturar en BC que NO entró. Hasta hoy el error se
 // devolvía a la pantalla (502) y no quedaba en ningún lado: cuando días después había
 // que averiguar qué le pasó a una orden, no había ni rastro de que alguien lo hubiera

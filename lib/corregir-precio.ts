@@ -218,6 +218,123 @@ export function leerCorreccionPrecio(detalle: string | null | undefined): Correc
   return cambios.length ? { cambios, motivo } : null;
 }
 
+// ════════════════════════════════════════════════════════════════════════════════
+// REPONER EN BC EL PRECIO DE LA ORDEN — el caso contrario: la orden está bien y el
+// pedido de BC cambió solo.
+//
+// Pasó en grande el 24 y el 26 nov 2026: al mover las líneas de las bodegas F- a
+// ALM-FAB, BC validó el almacén nuevo y le puso a cada línea el «último costo
+// directo» del artículo (lo de la última factura, de cualquier proveedor). Decenas de
+// pedidos lanzados quedaron con un precio que nadie aprobó, y el freno de precio
+// paraba a Bodega en cada factura. Hasta acá, la única salida en la app era
+// Volver a abrir → Enviar a aprobación, que solo sirve sin recepciones y además
+// manda a Aprobación un precio que Aprobación ya había aprobado.
+//
+// Reponer no cambia NADA en la app: escribe en BC el precio que la orden ya tiene,
+// línea por línea, con el mismo codeunit de corregir (UpdateLinePrices, con el precio
+// leído en BC como `expectedCost`). Como el total vuelve a ser el aprobado, un pedido
+// que estaba lanzado se vuelve a lanzar sin pasar por Aprobación.
+// ════════════════════════════════════════════════════════════════════════════════
+
+// Una línea de la orden cuyo pedido en BC tiene otro precio, con SU línea de BC.
+export type LineaAReponer = { linea: OrdenLinea; lineNo: number; itemNo: string; precioBc: number };
+// Lo que no se repone, y por qué (lo tiene que mirar una persona).
+export type LineaOmitida = { descripcion: string; codigo: string; porque: string };
+export type Reposicion = { reponer: LineaAReponer[]; omitidas: LineaOmitida[] };
+// Lo que la pantalla recibe (GET /api/ordenes/[id]/corregir-precio). `leido: false` =
+// BC no contestó: no es "está bien", es "no se sabe", y no se ofrece nada.
+export type ReposicionPrecioBc = {
+  leido: boolean;
+  reponer: { ordenLineaId: string; descripcion: string; codigo: string; cantidad: number; unidad: string; precioOrden: number; precioBc: number }[];
+  omitidas: LineaOmitida[];
+  diferencia: number;
+};
+
+const EPS_PRECIO = 0.005;   // medio céntimo: lo mismo que el freno de precio
+const unidadNorm = (u?: string) => String(u ?? "").trim().toUpperCase();
+const esCotejable = (tipo: string) => tipo === "articulo" || tipo === "recurso" || tipo === "activo_fijo";
+
+// ¿En qué estado se puede reponer? Los mismos que corregir: la orden ya vive en BC.
+export function errorReposicion(o: Pick<Orden, "estado" | "bcNumber">): string | null {
+  if (!String(o.bcNumber ?? "").trim()) return "Esta orden no tiene pedido en Business Central: no hay precio que reponer allá.";
+  if (!ESTADOS_CORREGIBLES.includes(o.estado)) {
+    return `La orden está "${o.estado}": el precio de BC solo se repone en una orden enviada, lanzada o abierta.`;
+  }
+  return null;
+}
+
+// Aparea cada línea de la orden con SU línea del pedido en BC y dice cuáles tienen
+// otro precio allá. Dos pasadas a propósito: primero se apartan las que YA coinciden,
+// y recién después se asignan las demás. Así, con el mismo material dos veces a
+// distinto precio, una línea bien no le "roba" la pareja a la que está mal.
+export function lineasParaReponer(o: Pick<Orden, "lineas">, lineasBc: LineaBc[]): Reposicion {
+  const usadas = new Set<number>();
+  const app = (o.lineas ?? []).filter((l) => esCotejable(l.tipo) && motivoNoCorregible(l) === null && (Number(l.cantidad) || 0) > 0);
+  const bcs = (lineasBc ?? []).filter((b) => esCotejable(b.tipo));
+  const pareja = (l: OrdenLinea, b: LineaBc) => !usadas.has(b.lineNo)
+    && b.tipo === l.tipo
+    && claveLinea(b.itemNo, b.variantCode) === claveLinea(String(l.articuloId ?? ""), l.variantCode)
+    && Math.abs((Number(b.cantidad) || 0) - (Number(l.cantidad) || 0)) <= 1e-4;
+
+  const pendientes: OrdenLinea[] = [];
+  for (const l of app) {
+    const igual = bcs.find((b) => pareja(l, b) && Math.abs(b.precioUnitario - Number(l.precioUnitario)) < EPS_PRECIO);
+    if (igual) usadas.add(igual.lineNo); else pendientes.push(l);
+  }
+
+  const reponer: LineaAReponer[] = [];
+  const omitidas: LineaOmitida[] = [];
+  for (const l of pendientes) {
+    const codigo = codigoDeItem(String(l.articuloId ?? ""));
+    const b = bcs.find((x) => pareja(l, x));
+    if (!b) {
+      omitidas.push({ descripcion: l.descripcion, codigo, porque: "no está en el pedido de BC con la misma cantidad; «Verificar contra BC» dice qué tiene allá" });
+      continue;
+    }
+    usadas.add(b.lineNo);
+    const ua = unidadNorm(l.unidad); const ub = unidadNorm(b.unidad);
+    if (ua && ub && ua !== ub) {
+      omitidas.push({ descripcion: l.descripcion, codigo, porque: `en BC está en ${ub} y la orden en ${ua}: con otra unidad el precio no se compara` });
+      continue;
+    }
+    if ((Number(b.cantidad) || 0) > 0 && (Number(b.facturada) || 0) >= (Number(b.cantidad) || 0) - IGUAL) {
+      omitidas.push({ descripcion: l.descripcion, codigo, porque: "en BC ya está facturada completa: su precio quedó en la factura" });
+      continue;
+    }
+    reponer.push({ linea: l, lineNo: b.lineNo, itemNo: codigoDeItem(String(b.itemNo || l.articuloId || "")), precioBc: b.precioUnitario });
+  }
+  return { reponer, omitidas };
+}
+
+// Lo que viaja al codeunit: el precio de la ORDEN, sobre el que se leyó en BC.
+export function lineasPrecioReponer(r: LineaAReponer[]): LineaPrecioBc[] {
+  return r.map((x) => ({ lineNo: x.lineNo, itemNo: x.itemNo, directUnitCost: Number(x.linea.precioUnitario), expectedCost: x.precioBc }));
+}
+
+// Plata en juego, sin IVA, sobre lo que falta facturar: lo que BC facturaría de más
+// (positivo) o de menos (negativo) si nadie lo repone.
+export function diferenciaReposicion(r: LineaAReponer[]): number {
+  return r.reduce((s, x) => {
+    const pendiente = Math.max(0, (Number(x.linea.cantidad) || 0) - (Number(x.linea.cantidadFacturada) || 0));
+    const desc = 1 - (Number(x.linea.descuentoPct) || 0) / 100;
+    return s + (x.precioBc - Number(x.linea.precioUnitario)) * pendiente * desc;
+  }, 0);
+}
+
+export const PREFIJO_REPOSICION = "Precio repuesto en BC · ";
+export const MOV_PRECIO_REPUESTO_BC = "precio_repuesto_bc";
+// El renglón de la bitácora: de cuánto estaba en BC a cuánto quedó (el de la orden).
+// Mismo formato que detalleCorreccion, pero con su propio prefijo: leerCorreccionPrecio
+// no lo toma, porque acá la orden no cambió de precio.
+export function detalleReposicion(r: LineaAReponer[], currencyCode?: string, extras: string[] = []): string {
+  const lineas = r.map((x) => {
+    const cod = codigoDeItem(String(x.linea.articuloId ?? ""));
+    const desc = String(x.linea.descripcion ?? "").replace(/\s*·\s*/g, " - ");
+    return `${desc}${cod ? ` (${cod})` : ""}: ${precioTxt(x.precioBc, currencyCode)} → ${precioTxt(Number(x.linea.precioUnitario), currencyCode)}`;
+  });
+  return [PREFIJO_REPOSICION + lineas.join(SEP), ...extras.filter(Boolean)].join(SEP).slice(0, 1000);
+}
+
 // La orden como quedaría con los precios nuevos (para recalcular totales y decidir
 // si vuelve a lanzarse sola o pasa por aprobación).
 export function ordenConPrecios<T extends Pick<Orden, "lineas">>(o: T, cambios: { ordenLineaId: string; precio: number }[]): T {
