@@ -109,6 +109,9 @@ export function OrdenesLista({
   filtroMias = false,
   conEnvioProveedor = false,
   deCorrido = false,
+  compacta = false,
+  seleccionadaId = null,
+  onSeleccionar,
 }: {
   ordenes: Orden[];
   hrefDetalle: (id: string) => string;
@@ -129,6 +132,15 @@ export function OrdenesLista({
   // para las solicitudes y después para las órdenes: "poder ver en toda la pantalla
   // todo lo pendiente, que sea solo de bajar… como está en BC".
   deCorrido?: boolean;
+  // PARA LA LISTA CON DETALLE AL LADO (pestaña Órdenes de Compras). `compacta` deja
+  // cinco columnas a la vista —el resto arranca oculto en "Columnas"— y pone la fecha
+  // debajo del N.º, para que la tabla quepa junto al panel. `onSeleccionar` cambia lo
+  // que hace tocar una fila: en vez de ir al detalle, la elige para el panel (y la
+  // fila desplegable sobra, sus líneas ya están ahí). Bodega no pasa nada de esto y
+  // su lista queda como estaba.
+  compacta?: boolean;
+  seleccionadaId?: string | null;
+  onSeleccionar?: (o: Orden) => void;
 }) {
   const { proveedores, usuario, recepciones } = useStore();
   const router = useRouter();
@@ -189,9 +201,14 @@ export function OrdenesLista({
       // En la celda, la orden que todavía no está en BC dice "En armado" y no un
       // número: la columna ya se llama N.º, así que la frase larga sobra. El
       // interno va en el title, para soporte.
-      cell: (c) => { const o = c.row.original; return tieneBc(o)
-        ? <span className="ds-strong ds-nowrap">{o.bcNumber}</span>
-        : <span className="ds-muted" title={`N.º interno de la app: ${o.numero}`}>En armado</span>; },
+      cell: (c) => {
+        const o = c.row.original;
+        const n = tieneBc(o)
+          ? <span className="ds-strong ds-nowrap">{o.bcNumber}</span>
+          : <span className="ds-muted" title={`N.º interno de la app: ${o.numero}`}>En armado</span>;
+        // Compacta: la fecha va debajo del N.º y no en su propia columna.
+        return compacta ? <div>{n}<div className="ds-muted ds-body-sm ds-nowrap">{formatDate(o.fecha)}</div></div> : n;
+      },
     },
     // Dos renglones como máximo y con un ancho que la columna defiende: un nombre largo
     // ("… REPRESENTACIONES INTERNACIONALES, S.A.") bajaba a cuatro y cada fila quedaba
@@ -314,7 +331,10 @@ export function OrdenesLista({
     // Quién generó la OC (creadoPor). Además de leerse, da el filtro por persona del
     // encabezado: cada quien puede quedarse con las suyas o ver las de un compañero.
     { id: "creadaPor", header: "Creada por", accessorFn: (o) => o.creadoPor ?? "", meta: { label: "Creada por" }, cell: (c) => c.getValue() || <span className="ds-muted">—</span> },
-  ], [proveedores, pedidoHref, conEnvioProveedor, facturasBcPorOrden, registradaPorOrden]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [proveedores, pedidoHref, conEnvioProveedor, facturasBcPorOrden, registradaPorOrden, compacta]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Tocar una fila: o la elige para el panel de al lado, o abre el detalle.
+  const abrir = (o: Orden) => (onSeleccionar ? onSeleccionar(o) : router.push(hrefDetalle(o.id)));
 
   const renderLineas = (o: Orden) => (
     <LineasDeOrden orden={o} href={hrefDetalle(o.id)} pedidoHref={pedidoHref} />
@@ -387,14 +407,19 @@ export function OrdenesLista({
           data={lista}
           columns={columns}
           tablaKey="ordenes"
+          // Las Vistas guardadas se comparten; el armado de columnas de la compacta no.
+          claveMemoria={compacta ? "ordenes-compras" : undefined}
           resumen={resumen}
           pageSizeInicial={deCorrido ? TODAS_LAS_FILAS : undefined}
-          columnVisibilityInicial={{ interno: false }}
+          columnVisibilityInicial={compacta
+            ? { interno: false, solic: false, almacen: false, fecha: false, aprobada: false, recibido: false, facturaBc: false, registradaPor: false, creadaPor: false }
+            : { interno: false }}
           buscarPlaceholder="Buscar por N.º de orden, proveedor o almacén…"
           getRowId={(o) => o.id}
-          onRowClick={(o) => router.push(hrefDetalle(o.id))}
+          onRowClick={abrir}
+          rowClassName={(o) => (o.id === seleccionadaId ? "is-panel" : "")}
           vacio={filtroMias && soloMias ? "No hay órdenes creadas por vos en esta categoría." : vacio}
-          renderExpanded={renderLineas}
+          renderExpanded={onSeleccionar ? undefined : renderLineas}
         />
       ) : grupos.length === 0 ? (
         <EmptyState title={filtroMias && soloMias ? "No hay órdenes creadas por vos en esta categoría." : vacio} />
@@ -425,8 +450,8 @@ export function OrdenesLista({
                         {g.ords.map((o) => {
                           const peds = ordenPedidos(o); const espera = ordenEsperaCorreccion(o); const dir = ordenEsDirecta(o) && !espera; const b = ordenBadgeDe(o);
                           return (
-                            <tr key={o.id} className="is-clickable" onClick={() => router.push(hrefDetalle(o.id))} style={{ cursor: "pointer" }}
-                              tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); router.push(hrefDetalle(o.id)); } }}>
+                            <tr key={o.id} className={`is-clickable${o.id === seleccionadaId ? " is-panel" : ""}`} onClick={() => abrir(o)} style={{ cursor: "pointer" }}
+                              tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(o); } }}>
                               <td className="ds-strong">{numeroOrden(o)}</td>
                               <td><div className="row gap-2 wrap">{espera && <Badge tone="yellow">Esperando corrección</Badge>}{dir && <Badge tone="yellow">Directa</Badge>}{peds.slice(0, 2).map((n) => <ChipPedido key={n} numero={n} href={pedidoHref?.(n) ?? null} />)}{peds.length > 2 && <span className="ds-muted ds-body-sm">+{peds.length - 2}</span>}</div></td>
                               <td className="ds-body-sm"><CeldaDestino orden={o} /></td>

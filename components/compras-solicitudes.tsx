@@ -1,12 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Badge, Button, EmptyState, FiltroChip, Modal, QtyRing, Tile, useToast } from "@/components/ui";
+import { Badge, Button, FiltroChip, QtyRing, Tile, useToast } from "@/components/ui";
 import { DataTable } from "@/components/data-table";
-import { IconReceipt, IconWarning } from "@/components/icons";
-import { Icon } from "@/components/ds-icon";
+import { IconWarning } from "@/components/icons";
+import { ListaConDetalle } from "@/components/lista-con-detalle";
 import { useStore } from "@/lib/store";
 import { useFiltroPantalla } from "@/lib/use-filtro-pantalla";
 import { cuenta, formatDate, num, pedidoCompraBadge, pedidoOrdenadoPct, pedidoLineaPendiente, ordenesPorPedido, recibidoPorLineaPedido, destinoCodigo, destinoLabel, tipoSolicitudBadge, comentarioDeSolicitud, claseDestinoSolicitud, destinoSolicitudBadge, almacenesDeSolicitud, todayISO } from "@/lib/helpers";
@@ -23,14 +23,8 @@ import type { Pedido } from "@/lib/types";
 // Arriba van cuatro tarjetas con la cola de trabajo (Por gestionar, Sin orden,
 // Parcialmente ordenadas, Urgentes) y debajo tres pastillas para consultar el resto
 // (Todas, 100 % ordenadas, Archivadas). Las siete son UN solo filtro: ver
-// lib/compras-solicitudes.ts.
-//
-// Sin ancho para el panel (pantalla angosta o el riel fijado), el detalle sale como
-// panel lateral encima de la lista (`Modal lado`, el mismo de Facturas en revisión).
-
-// Desde cuánto ancho de la zona de la tabla el panel va AL LADO en vez de encima. Con
-// menos, la tabla quedaba en ~600 px y las cinco columnas no caben sin cortarse.
-const ANCHO_PANEL_AL_LADO = 1080;
+// lib/compras-solicitudes.ts. El armazón lista + panel es components/lista-con-detalle.tsx,
+// el mismo de la pestaña Órdenes.
 
 export function ComprasSolicitudes() {
   const { pedidos, ordenes, setBorrador } = useStore();
@@ -67,52 +61,11 @@ export function ComprasSolicitudes() {
     return total > 0 ? Math.round(Math.min(100, (recibidoDe(p) / total) * 100)) : 0;
   };
 
-  // ¿Cabe el panel al lado? Se mide la zona de la lista y no la ventana: con el riel
-  // fijado abierto la misma ventana deja 200 px menos.
-  const zonaRef = useRef<HTMLDivElement>(null);
-  const [alLado, setAlLado] = useState(true);
-  useEffect(() => {
-    const el = zonaRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setAlLado(e.contentRect.width >= ANCHO_PANEL_AL_LADO));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
   const [selId, setSelId] = useState<string | null>(null);
   // Se busca en TODAS y no en las filtradas: si el auto-refresh cambia de cubeta a la
   // que se está mirando (alguien la ordenó), el panel no se cierra solo en la cara.
   const sel = selId ? pedidos.find((p) => p.id === selId) ?? null : null;
 
-  // EL PIE DEL PANEL SIEMPRE A LA VISTA. El panel arranca debajo de las tarjetas y
-  // solo se pega arriba al bajar; con un tope fijo en CSS (alto de la ventana) su pie
-  // —"Crear orden"— quedaba debajo del borde hasta hacer scroll. Se mide el espacio
-  // que queda de verdad desde donde está el panel, y se recalcula al bajar. Va directo
-  // al estilo del elemento y no a un estado: así el scroll no repinta la tabla.
-  const panelRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const el = panelRef.current;
-    if (!el) return;
-    let raf = 0;
-    // Abajo a la derecha flota "Compra directa" (components/shell.tsx): el pie del
-    // panel termina arriba de él, con el mismo margen que `.app-content.has-fab`.
-    const abajo = el.closest(".has-fab") ? 92 : 24;
-    const medir = () => {
-      raf = 0;
-      const arriba = Math.max(el.getBoundingClientRect().top, 0);
-      el.style.maxHeight = `${Math.max(320, window.innerHeight - arriba - abajo)}px`;
-    };
-    const pedir = () => { if (!raf) raf = requestAnimationFrame(medir); };
-    medir();
-    // En captura: el que scrollea puede ser la ventana o un contenedor del shell.
-    document.addEventListener("scroll", pedir, { passive: true, capture: true });
-    window.addEventListener("resize", pedir);
-    return () => {
-      document.removeEventListener("scroll", pedir, { capture: true });
-      window.removeEventListener("resize", pedir);
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, [alLado, selId]);
   const verSolicitud = (p: Pedido) => router.push(`/proveeduria/solicitudes/${p.id}`);
   // Lo mismo que "Crear orden de compra →" del detalle sin nada marcado: todo lo que
   // le queda por ordenar. Para repartir entre proveedores está el detalle completo.
@@ -211,73 +164,46 @@ export function ComprasSolicitudes() {
     { id: "entregado", header: "Entregado", accessorFn: (p) => entregadoPct(p), meta: { label: "Entregado" }, enableColumnFilter: false, cell: (c) => { const p = c.row.original; const total = p.lineas.reduce((s, l) => s + l.cantidad, 0); return <div className="row gap-3" style={{ alignItems: "center" }}><QtyRing recibida={recibidoDe(p)} total={total} /><span className="ds-body-sm ds-muted">{entregadoPct(p)}%</span></div>; } },
   ], [recibidoPorLinea, ocsPorPedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // `conNumero`: al lado, el N.º va en el cuerpo; encima, ya es el título del Modal.
-  const panel = sel ? (
-    <DetalleSolicitud pedido={sel} ocs={ocsPorPedido.get(sel.numero) ?? []} recibidoPorLinea={recibidoPorLinea}
-      conNumero={alLado} onAbrirOrden={(id) => router.push(`/proveeduria/ordenes/${id}`)} />
-  ) : null;
-  const acciones = sel ? <AccionesSolicitud pedido={sel} onVer={() => verSolicitud(sel)} onCrear={() => crearOrden(sel)} /> : null;
 
   return (
-    <>
-      {/* El panel va al lado de TODO —tarjetas, pastillas y tabla— y no solo de la
-          tabla: así arranca arriba, a la altura de las tarjetas, y le queda alto para
-          los artículos sin tener que bajar primero. */}
-      <div ref={zonaRef} className={`sol-md ${alLado ? "sol-md--al-lado" : ""}`}>
-        <div className="sol-md__lista">
-          {/* LA COLA DE TRABAJO. "Por gestionar" es la suma de las dos de al lado, y
-              "Urgentes" sale de esa misma cola (una urgente ya ordenada no le toca a nadie). */}
-          <div className="tiles" role="group" aria-label="Filtrar solicitudes">
-            <Tile value={num.format(n.gestionar)} label="Por gestionar" accent="var(--ds-text)" onClick={() => tocar("gestionar")} active={filtroVivo === "gestionar"} />
-            <Tile value={num.format(n.pendiente)} label="Sin orden de compra" accent="var(--ds-color-gray-300)" onClick={() => tocar("pendiente")} active={filtroVivo === "pendiente"} />
-            <Tile value={num.format(n.parcial)} label="Parcialmente ordenadas" accent="var(--ds-color-yellow)" onClick={() => tocar("parcial")} active={filtroVivo === "parcial"} />
-            <Tile value={num.format(n.urgentes)} label="Urgentes" accent="var(--ds-color-red-100)" onClick={() => tocar("urgentes")} active={filtroVivo === "urgentes"} />
-          </div>
+    // El panel va al lado de TODO —tarjetas, pastillas y tabla— y no solo de la
+    // tabla: así arranca arriba, a la altura de las tarjetas, y le queda alto para
+    // los artículos sin tener que bajar primero.
+    <ListaConDetalle abierto={!!sel} rotulo="Detalle de solicitud" tituloModal={sel?.numero ?? ""}
+      vacio={{ titulo: "Elegí una solicitud", hint: "Tocá una fila para ver sus artículos y armar la orden sin salir de la lista." }}
+      onCerrar={() => setSelId(null)}
+      // `conNumero`: al lado, el N.º va en el cuerpo; encima, ya es el título del Modal.
+      cuerpo={(alLado) => sel && (
+        <DetalleSolicitud pedido={sel} ocs={ocsPorPedido.get(sel.numero) ?? []} recibidoPorLinea={recibidoPorLinea}
+          conNumero={alLado} onAbrirOrden={(id) => router.push(`/proveeduria/ordenes/${id}`)} />
+      )}
+      pie={sel && <AccionesSolicitud pedido={sel} onVer={() => verSolicitud(sel)} onCrear={() => crearOrden(sel)} />}>
+      {/* LA COLA DE TRABAJO. "Por gestionar" es la suma de las dos de al lado, y
+          "Urgentes" sale de esa misma cola (una urgente ya ordenada no le toca a nadie). */}
+      <div className="tiles" role="group" aria-label="Filtrar solicitudes">
+        <Tile value={num.format(n.gestionar)} label="Por gestionar" accent="var(--ds-text)" onClick={() => tocar("gestionar")} active={filtroVivo === "gestionar"} />
+        <Tile value={num.format(n.pendiente)} label="Sin orden de compra" accent="var(--ds-color-gray-300)" onClick={() => tocar("pendiente")} active={filtroVivo === "pendiente"} />
+        <Tile value={num.format(n.parcial)} label="Parcialmente ordenadas" accent="var(--ds-color-yellow)" onClick={() => tocar("parcial")} active={filtroVivo === "parcial"} />
+        <Tile value={num.format(n.urgentes)} label="Urgentes" accent="var(--ds-color-red-100)" onClick={() => tocar("urgentes")} active={filtroVivo === "urgentes"} />
+      </div>
 
-          <div className="filtros" role="group" aria-label="Consultar">
-            <FiltroChip value={num.format(n.todas)} label="Todas" accent="var(--ds-color-green-100)" onClick={() => elegirFiltro("todas")} active={filtroVivo === "todas"} />
-            <FiltroChip value={num.format(n.ordenado)} label="100% ordenadas" accent="var(--ds-color-green-200)" onClick={() => elegirFiltro("ordenado")} active={filtroVivo === "ordenado"} />
-            {/* Solo si hay: una pastilla en 0 permanente es ruido. */}
-            {n.archivadas > 0 && (
-              <FiltroChip value={num.format(n.archivadas)} label="Archivadas" accent="var(--ds-color-gray-400)" onClick={() => elegirFiltro("archivadas")} active={filtroVivo === "archivadas"} />
-            )}
-          </div>
-
-          <div className="mt-4">
-            <DataTable data={base} columns={columns} tablaKey="solicitudes-prov" buscarPlaceholder="Buscar por N.º, material u obra…" getRowId={(p) => p.id}
-              onRowClick={(p) => setSelId(p.id)}
-              columnVisibilityInicial={{ tipo: false, entraA: false, comentario: false, solicitante: false, lineas: false, entregado: false }}
-              vacio={filtroVivo === "archivadas" ? "Todavía no hay solicitudes archivadas." : filtroVivo === "urgentes" ? "No hay urgentes por gestionar." : "No hay solicitudes que coincidan."}
-              rowClassName={(p) => [p.estado === "cerrado" ? "dt-row-archivada" : "", p.id === selId ? "is-panel" : ""].filter(Boolean).join(" ")} />
-          </div>
-        </div>
-
-        {alLado && (
-          sel ? (
-            <aside ref={panelRef} className="sol-panel" aria-label={`Detalle de la solicitud ${sel.numero}`}>
-              <div className="sol-panel__top">
-                <span className="ds-label ds-muted">Detalle de solicitud</span>
-                {/* La X del DS es "delete"; su "close" es un chevron hacia abajo. */}
-                <button type="button" className="icon-btn" aria-label="Cerrar el detalle" title="Cerrar" onClick={() => setSelId(null)}><Icon name="delete" /></button>
-              </div>
-              <div className="sol-panel__cuerpo">{panel}</div>
-              <div className="sol-panel__pie">{acciones}</div>
-            </aside>
-          ) : (
-            <aside className="sol-panel sol-panel--vacio" aria-label="Detalle de solicitud">
-              <EmptyState icon={<IconReceipt />} title="Elegí una solicitud"
-                hint="Tocá una fila para ver sus artículos y armar la orden sin salir de la lista." />
-            </aside>
-          )
+      <div className="filtros" role="group" aria-label="Consultar">
+        <FiltroChip value={num.format(n.todas)} label="Todas" accent="var(--ds-color-green-100)" onClick={() => elegirFiltro("todas")} active={filtroVivo === "todas"} />
+        <FiltroChip value={num.format(n.ordenado)} label="100% ordenadas" accent="var(--ds-color-green-200)" onClick={() => elegirFiltro("ordenado")} active={filtroVivo === "ordenado"} />
+        {/* Solo si hay: una pastilla en 0 permanente es ruido. */}
+        {n.archivadas > 0 && (
+          <FiltroChip value={num.format(n.archivadas)} label="Archivadas" accent="var(--ds-color-gray-400)" onClick={() => elegirFiltro("archivadas")} active={filtroVivo === "archivadas"} />
         )}
       </div>
 
-      {!alLado && sel && (
-        <Modal lado title={sel.numero} onClose={() => setSelId(null)} footer={acciones}>
-          <div className="modal__cuerpo">{panel}</div>
-        </Modal>
-      )}
-    </>
+      <div className="mt-4">
+        <DataTable data={base} columns={columns} tablaKey="solicitudes-prov" buscarPlaceholder="Buscar por N.º, material u obra…" getRowId={(p) => p.id}
+          onRowClick={(p) => setSelId(p.id)}
+          columnVisibilityInicial={{ tipo: false, entraA: false, comentario: false, solicitante: false, lineas: false, entregado: false }}
+          vacio={filtroVivo === "archivadas" ? "Todavía no hay solicitudes archivadas." : filtroVivo === "urgentes" ? "No hay urgentes por gestionar." : "No hay solicitudes que coincidan."}
+          rowClassName={(p) => [p.estado === "cerrado" ? "dt-row-archivada" : "", p.id === selId ? "is-panel" : ""].filter(Boolean).join(" ")} />
+      </div>
+    </ListaConDetalle>
   );
 }
 
@@ -312,9 +238,9 @@ function DetalleSolicitud({ pedido: p, ocs, recibidoPorLinea, conNumero, onAbrir
         {p.prioridad === "urgente" && <Badge tone="red">Urgente</Badge>}
         {p.prioridad === "alta" && <Badge tone="yellow">Alta</Badge>}
       </div>
-      <p className="ds-muted sol-panel__sub">{tipo.label} · {cuenta(p.lineas.length, "artículo", "artículos")}</p>
+      <p className="ds-muted ld-panel__sub">{tipo.label} · {cuenta(p.lineas.length, "artículo", "artículos")}</p>
 
-      <dl className="rev-datos sol-panel__datos">
+      <dl className="rev-datos ld-panel__datos">
         <dt>Solicitado por</dt><dd>{p.solicitante || "—"}</dd>
         <dt>Fecha</dt><dd>{formatDate(p.fecha)}{espera && <span className="rev-datos__nota ds-muted"> · {espera}</span>}</dd>
         <dt>Destino</dt><dd>{destinoCodigo(p)}{destinoLabel(p) && <span className="rev-datos__nota ds-muted"> · {destinoLabel(p)}</span>}</dd>
@@ -347,8 +273,8 @@ function DetalleSolicitud({ pedido: p, ocs, recibidoPorLinea, conNumero, onAbrir
         </div>
       )}
 
-      <h3 className="sol-panel__h">Artículos <span className="tab-compras__n">{p.lineas.length}</span></h3>
-      <ul className="sol-art" aria-label="Artículos de la solicitud">
+      <h3 className="ld-panel__h">Artículos <span className="tab-compras__n">{p.lineas.length}</span></h3>
+      <ul className="ld-lineas" aria-label="Artículos de la solicitud">
         {p.lineas.map((l) => {
           const ordenada = Math.min(l.cantidadOrdenada, l.cantidad);
           const recibida = recibidoPorLinea.get(l.id) ?? 0;
@@ -360,16 +286,16 @@ function DetalleSolicitud({ pedido: p, ocs, recibidoPorLinea, conNumero, onAbrir
             : null;
           const variante = l.variantCode ? variantes.etiqueta(l.articuloId, l.variantCode) : "";
           return (
-            <li key={l.id} className={`sol-art__fila ${l.devuelta || (cerrada && ordenada < l.cantidad) ? "is-apagada" : ""}`}>
-              <div className="sol-art__desc">
-                <div className="sol-art__nombre">{l.descripcion}</div>
+            <li key={l.id} className={`ld-lineas__fila ${l.devuelta || (cerrada && ordenada < l.cantidad) ? "is-apagada" : ""}`}>
+              <div className="ld-lineas__desc">
+                <div className="ld-lineas__nombre">{l.descripcion}</div>
                 <div className="ds-muted ds-body-sm">
                   {[l.articuloId, variante].filter(Boolean).join(" · ")}
                   {!l.variantCode && !cerrada && variantes.falta(l.articuloId, l.variantCode) && <> · <span className="ds-pending-text">Sin variante</span></>}
                   {estado && <> · {estado}</>}
                 </div>
               </div>
-              <div className="sol-art__cant">
+              <div className="ld-lineas__cant">
                 <span className="ds-strong">{num.format(l.cantidad)}</span>
                 <span className="ds-muted ds-body-sm">{l.unidad}</span>
               </div>
@@ -380,7 +306,7 @@ function DetalleSolicitud({ pedido: p, ocs, recibidoPorLinea, conNumero, onAbrir
 
       {ocs.length > 0 && (
         <>
-          <h3 className="sol-panel__h">Órdenes de compra <span className="tab-compras__n">{ocs.length}</span></h3>
+          <h3 className="ld-panel__h">Órdenes de compra <span className="tab-compras__n">{ocs.length}</span></h3>
           <div className="row gap-2 wrap">
             {ocs.map((o) => (
               <button key={o.id} type="button" className="chip-link" title={`Abrir la orden ${o.numero}`} onClick={() => onAbrirOrden(o.id)}>
@@ -393,8 +319,8 @@ function DetalleSolicitud({ pedido: p, ocs, recibidoPorLinea, conNumero, onAbrir
 
       {comentario && (
         <>
-          <h3 className="sol-panel__h">Observaciones</h3>
-          <p className="sol-panel__nota">{comentario}</p>
+          <h3 className="ld-panel__h">Observaciones</h3>
+          <p className="ld-panel__nota">{comentario}</p>
         </>
       )}
     </>

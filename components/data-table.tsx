@@ -101,11 +101,16 @@ export function FilaExpandida({ abierta, colSpan, children, plano = false }: { a
 export function DataTable<T>({
   data, columns, tablaKey, getRowId, onRowClick, rowClassName, vacio = "No hay registros.", modoInicial = "tabla", renderExpanded,
   titulo = "Reporte", buscarPlaceholder = "Buscar en la tabla…", loading = false, columnVisibilityInicial, paginacion = true,
-  pageSizeInicial, resumen,
+  pageSizeInicial, resumen, claveMemoria,
 }: {
   data: T[];
   columns: ColumnDef<T, any>[];
   tablaKey: string;
+  // Llave de la memoria de sesión (columnas, orden, búsqueda), si tiene que ser otra
+  // que `tablaKey`. Para cuando la MISMA tabla se arma distinto en dos pantallas: la
+  // lista de órdenes compacta de Compras y la completa de Bodega comparten las Vistas
+  // guardadas (`tablaKey`), pero no pueden pisarse las columnas a la vista.
+  claveMemoria?: string;
   getRowId?: (row: T) => string;
   onRowClick?: (row: T) => void;
   rowClassName?: (row: T) => string;
@@ -167,7 +172,7 @@ export function DataTable<T>({
   // un detalle y vuelvo, la tabla tiene que estar como la dejé. Es por pestaña y por
   // sesión a propósito: no se arrastra a mañana ni a otra pestaña. Es distinto de las
   // "Vistas" (esas se guardan a mano y viven en la base).
-  const claveEstado = `adelante_oc_tabla_${tablaKey}`;
+  const claveEstado = `adelante_oc_tabla_${claveMemoria ?? tablaKey}`;
   // En qué visita a la pantalla estamos. Se pregunta por ruta y no con `visitaActual()`
   // porque el AppShell anota el cambio de pantalla en un efecto, o sea DESPUÉS de que
   // esta tabla se pintó: el contador todavía trae la pantalla anterior.
