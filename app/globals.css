@@ -2173,54 +2173,184 @@ td.ds-col-fija {
 .filtro-chip__dot { background: var(--filtro-accent, var(--ds-color-green-100)); }
 .filtro-chip__n { font-size: var(--ds-font-size-body-md); font-weight: var(--ds-font-weight-semibold); color: var(--ds-text); font-variant-numeric: tabular-nums; }
 
-/* ---- Lista con el detalle al lado (components/lista-con-detalle.tsx) ----------
-   Solicitudes y Órdenes de Compras. La tabla y el panel van en dos columnas cuando
-   la zona da para las dos (lo decide el componente midiendo, no un @media: con el
-   riel fijado la misma ventana deja 200 px menos). El panel se queda pegado mientras
-   la tabla baja, igual que la lista de pedidos de `.md-aside`: un detalle que se va
-   de la pantalla al segundo scroll obliga a subir a leerlo. Título y botones fijos;
-   scrollea solo el cuerpo. */
-.ld { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-6); align-items: start; margin-top: var(--ds-space-6); }
-.ld--al-lado { grid-template-columns: minmax(0, 1fr) 400px; }
-.ld__lista { min-width: 0; }
-.ld-panel {
-  /* El tope de alto lo pone el componente según dónde está el panel (ver `panelRef`);
-     este es el respaldo hasta que mide. */
-  position: sticky; top: 80px; max-height: calc(100dvh - 104px);
-  display: flex; flex-direction: column; min-width: 0; overflow: hidden;
-  background: var(--ds-surface); border-radius: var(--ds-radius-lg); box-shadow: var(--ds-shadow-01);
-}
-.ld-panel--vacio { justify-content: center; min-height: 320px; }
-.ld-panel__top { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); padding: var(--ds-space-3) var(--ds-space-3) 0 var(--ds-space-6); flex-shrink: 0; }
-.ld-panel__cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--ds-space-1) var(--ds-space-6) var(--ds-space-6); }
-.ld-panel__pie { display: flex; gap: var(--ds-space-3); padding: var(--ds-space-4) var(--ds-space-6); border-top: 1px solid var(--ds-color-gray-100); flex-shrink: 0; }
-.ld-panel__pie > .ds-btn { flex: 1 1 0; min-width: 0; }
-.ld-panel__sub { margin-top: var(--ds-space-1); }
-.ld-panel__datos { margin: var(--ds-space-4) 0 0; font-size: var(--ds-font-size-label); gap: var(--ds-space-2) var(--ds-space-4); }
-.ld-panel__h { display: flex; align-items: center; gap: var(--ds-space-2); margin: var(--ds-space-6) 0 var(--ds-space-3); font-size: var(--ds-font-size-label); font-weight: var(--ds-font-weight-semibold); }
-/* Observaciones: bloque de relleno gray-100 dentro de la tarjeta blanca (la regla
-   del DS para separar algo dentro de una Card: relleno, no borde ni sombra). */
-.ld-panel__nota { background: var(--ds-color-gray-100); border-radius: var(--ds-radius-md); padding: var(--ds-space-3) var(--ds-space-4); font-size: var(--ds-font-size-label); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* Los totales de una orden: rótulo a la izquierda, monto a la derecha, el último
-   (el que se paga) en negrita. */
-.ld-panel__totales { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ds-space-1) var(--ds-space-4); margin-top: var(--ds-space-3); padding-top: var(--ds-space-3); border-top: 1px solid var(--ds-color-gray-100); font-size: var(--ds-font-size-label); font-variant-numeric: tabular-nums; }
-.ld-panel__totales dt { color: var(--ds-color-gray-400); }
-.ld-panel__totales dd { margin: 0; text-align: right; }
-.ld-panel__totales .is-total { color: var(--ds-text); font-weight: var(--ds-font-weight-semibold); }
-/* Las líneas: lista con divisores, sin tabla (el thead negro del DS en un panel
-   de 400 px se come el ancho y la cantidad quedaba partida en dos renglones). */
-.ld-lineas { list-style: none; margin: 0; padding: 0; }
-.ld-lineas__fila { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ds-space-4); padding: var(--ds-space-3) 0; border-bottom: 1px solid var(--ds-color-gray-100); }
-.ld-lineas__fila:first-child { padding-top: 0; }
-.ld-lineas__fila:last-child { border-bottom: 0; }
-.ld-lineas__fila.is-apagada .ld-lineas__nombre, .ld-lineas__fila.is-apagada .ld-lineas__cant { color: var(--ds-color-gray-400); }
-.ld-lineas__desc { min-width: 0; }
-.ld-lineas__nombre { font-size: var(--ds-font-size-label); overflow-wrap: anywhere; }
-.ld-lineas__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--ds-space-1); font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-400); margin-top: 2px; }
-/* Cantidad arriba y, en la orden, el importe debajo: los dos alineados a la derecha. */
-.ld-lineas__der { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
-.ld-lineas__cant { display: flex; align-items: baseline; gap: var(--ds-space-1); flex-shrink: 0; font-size: var(--ds-font-size-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ld-lineas__importe { font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-400); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* ==== COMPRAS DENSA — Solicitudes y Órdenes (pedido de David, 30 nov 2026) ========
+   La primera versión usaba las piezas grandes del DS (tarjetas de 120 px, botones de
+   56, encabezado negro) y en una pantalla de trabajo con cientos de filas se veía
+   tosca. Esta es la versión compacta: pastillas de 32 px, barra de 36, tabla clara
+   con filas bajas y el detalle en un panel pegado al borde derecho, de arriba abajo.
+   Todo sale de tokens; lo que es medida de maquetación (alto de fila, ancho del
+   panel) va en px como el resto de este archivo. */
+
+/* -- Encabezado de la pantalla: más bajo, con "Compra directa" a la derecha ------ */
+.page--densa { padding-top: var(--ds-space-6); }
+.page--densa .page__head { margin-bottom: var(--ds-space-3); align-items: center; }
+.page--densa .page__title { gap: 2px; }
+.page--densa .page__title p { font-size: var(--ds-font-size-label); }
+.page--densa .tabs-compras { margin-top: 0; }
+.page--densa .tab-compras { font-size: var(--ds-font-size-label); line-height: var(--ds-line-height-label); padding: var(--ds-space-2) var(--ds-space-3) var(--ds-space-3); }
+.page--densa .tabs-compras__ver { padding-bottom: var(--ds-space-2); }
+.page--densa .tabs-compras__ver .segmented__btn { padding: 4px 12px; font-size: var(--ds-font-size-body-sm); }
+
+/* -- Botón xs (components/ui.tsx): 36 px, esquina de 8, borde de 1 px en el blanco
+   en vez de sombra. En una barra de cinco controles juntos, cinco sombras de botón
+   flotante se leían como ruido. El anillo de presionado baja a 4 px por lo mismo. */
+.ds-btn--xs { min-height: 36px; padding: 0 var(--ds-space-3); font-size: var(--ds-font-size-label); line-height: var(--ds-line-height-label); border-radius: var(--ds-radius-md); gap: 6px; box-shadow: none; }
+.ds-btn--xs.ds-btn--white { border: 1px solid var(--ds-color-gray-200); box-shadow: none; }
+.ds-btn--xs.ds-btn--white:hover { background: var(--ds-color-gray-100); }
+.ds-btn--xs.ds-btn--green:active { box-shadow: 0 0 0 4px var(--ds-color-green-200); }
+.ds-btn--xs.ds-btn--white:active { box-shadow: 0 0 0 4px var(--ds-color-gray-100); }
+.ds-btn--xs svg { flex-shrink: 0; }
+
+/* -- Pastillas de filtro (FiltroPastilla) ---------------------------------------- */
+.pastillas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
+.pastillas + .pastillas { margin-top: var(--ds-space-2); }
+.pastilla { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--ds-space-3); border-radius: 999px; border: 1px solid var(--ds-color-gray-200); background: var(--ds-surface); font-family: inherit; font-size: var(--ds-font-size-label); color: var(--ds-color-gray-500); cursor: pointer; white-space: nowrap; transition: background-color .12s ease, border-color .12s ease, color .12s ease; }
+.pastilla:hover { border-color: var(--ds-color-gray-300); color: var(--ds-text); }
+.pastilla:focus-visible { outline: 2px solid var(--ds-color-green-100); outline-offset: 2px; }
+.pastilla.is-active { background: color-mix(in srgb, var(--ds-color-green-100) 24%, var(--ds-tint-base)); border-color: var(--ds-color-green-100); color: var(--ds-text); font-weight: var(--ds-font-weight-semibold); }
+.pastilla__n { font-size: var(--ds-font-size-body-sm); line-height: 16px; font-variant-numeric: tabular-nums; font-weight: var(--ds-font-weight-semibold); background: var(--ds-color-gray-100); color: var(--ds-color-gray-500); border-radius: 999px; padding: 1px 7px; }
+.pastilla.is-active .pastilla__n { background: var(--ds-surface); color: var(--ds-text); }
+.pastilla__punto { width: 8px; height: 8px; }
+/* Segundo renglón: lo que espera a otra persona o se consulta de vez en cuando. Sin
+   caja, para que no compita con la fila de arriba. */
+.pastilla--suave { height: 28px; padding: 0 var(--ds-space-2); border-color: transparent; background: transparent; font-size: var(--ds-font-size-body-sm); }
+.pastilla--suave:hover { border-color: transparent; background: var(--ds-color-gray-100); }
+.pastillas .ds-checkbox, .pastillas label { font-size: var(--ds-font-size-body-sm); }
+
+/* -- La tabla densa (DataTable con `densa`) -------------------------------------- */
+.dt-densa { margin-top: var(--ds-space-4); }
+.dt-barra { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); flex-wrap: wrap; margin-bottom: var(--ds-space-3); }
+.dt-barra__izq, .dt-barra__der { display: flex; align-items: center; gap: var(--ds-space-2); flex-wrap: wrap; min-width: 0; }
+.dt-barra__izq { flex: 1 1 420px; }
+.dt-buscar-chico { display: flex; align-items: center; gap: var(--ds-space-2); flex: 1 1 220px; max-width: 360px; height: 36px; padding: 0 var(--ds-space-3); background: var(--ds-surface); border: 1px solid var(--ds-color-gray-200); border-radius: var(--ds-radius-md); color: var(--ds-color-gray-400); transition: border-color .12s ease; }
+.dt-buscar-chico:focus-within { border-color: var(--ds-text); }
+.dt-buscar-chico input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-family: inherit; font-size: var(--ds-font-size-label); color: var(--ds-text); }
+.dt-buscar-chico input::placeholder { color: var(--ds-color-gray-400); }
+.dt-desplegable { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 var(--ds-space-3); background: var(--ds-surface); border: 1px solid var(--ds-color-gray-200); border-radius: var(--ds-radius-md); font-family: inherit; font-size: var(--ds-font-size-label); color: var(--ds-text); cursor: pointer; white-space: nowrap; transition: background-color .12s ease, border-color .12s ease; }
+.dt-desplegable:hover { background: var(--ds-color-gray-100); }
+.dt-desplegable:focus-visible { outline: 2px solid var(--ds-color-green-100); outline-offset: 2px; }
+.dt-desplegable svg { color: var(--ds-color-gray-400); flex-shrink: 0; }
+.dt-desplegable.is-active { border-color: var(--ds-color-green-100); background: color-mix(in srgb, var(--ds-color-green-100) 14%, var(--ds-tint-base)); }
+.dt-desplegable--icono { width: 36px; padding: 0; justify-content: center; }
+.dt-desplegable__n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--ds-color-green-100); color: var(--ds-color-black); font-size: 11px; font-weight: var(--ds-font-weight-semibold); display: inline-grid; place-items: center; }
+.dt-desplegable--icono .dt-desplegable__n { position: absolute; top: -6px; right: -6px; }
+.dt-panel-pie { display: flex; justify-content: space-between; gap: var(--ds-space-3); margin-top: 6px; padding: 10px 8px 4px; border-top: 1px solid var(--ds-color-gray-100); }
+
+/* Encabezado claro: rótulo gris chico, una raya abajo, sin el negro del DS. Los
+   filtros salieron a la barra; en el encabezado solo queda el embudo de la columna que
+   tiene uno puesto, para que se vea qué está filtrando. */
+.ds-table.dt-claro { border-collapse: separate; border-spacing: 0; }
+.ds-table.dt-claro > thead > tr > th { background: transparent; color: var(--ds-color-gray-500); font-size: var(--ds-font-size-body-sm); font-weight: var(--ds-font-weight-semibold); line-height: 16px; padding: 5px var(--ds-space-3); border-bottom: 1px solid var(--ds-color-gray-200); border-radius: 0; white-space: nowrap; vertical-align: middle; }
+.ds-table.dt-claro > thead > tr > th.ds-num .dt-hpill { justify-content: flex-end; }
+.dt-claro .dt-hpill__label { padding: 4px 6px; margin-left: -6px; border-radius: var(--ds-radius-sm); font-weight: var(--ds-font-weight-semibold); line-height: 16px; }
+.dt-claro .dt-hpill__label:hover { background: var(--ds-color-gray-100); }
+.dt-claro .dt-hpill__sort { color: var(--ds-color-gray-400); opacity: 0; transition: opacity .12s ease; }
+.dt-claro th:hover .dt-hpill__sort, .dt-claro th[aria-sort] .dt-hpill__sort { opacity: 1; }
+.dt-claro .dt-hpill__filter { width: 22px; height: 22px; color: var(--ds-color-gray-400); }
+.dt-claro .dt-hpill__filter:not(.is-active):not(.is-open) { display: none; }
+.dt-claro .dt-hpill__filter:hover { background: var(--ds-color-gray-100); color: var(--ds-text); }
+.ds-table.dt-claro > tbody > tr > td { padding: 7px var(--ds-space-3); font-size: var(--ds-font-size-label); line-height: 20px; border-bottom: 1px solid var(--ds-color-gray-100); }
+.ds-table.dt-claro > tbody > tr:first-child > td { padding-top: 7px; }
+.ds-table.dt-claro > tbody > tr:last-child > td { border-bottom: 0; }
+/* La fila abierta en el panel: tinte verde y raya a la izquierda, como en el mockup. */
+.ds-table.dt-claro > tbody > tr.is-panel > td { background: color-mix(in srgb, var(--ds-color-green-100) 16%, var(--ds-tint-base)); }
+.ds-table.dt-claro > tbody > tr.is-panel > td:first-child { box-shadow: inset 3px 0 0 var(--ds-color-green-100); }
+.dt-densa .ds-card { border-radius: var(--ds-radius-md); box-shadow: none; border: 1px solid var(--ds-color-gray-200); }
+.dt-densa .ds-badge { font-size: var(--ds-font-size-body-sm); line-height: 16px; }
+
+/* Pie: "1–50 de 62 solicitudes" y las páginas numeradas. */
+.dt-pie { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); flex-wrap: wrap; margin-top: var(--ds-space-3); font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-500); }
+.dt-pie__cuenta { display: inline-flex; align-items: center; gap: var(--ds-space-3); flex-wrap: wrap; }
+.dt-pie .dt-resumen { font-size: var(--ds-font-size-body-sm); }
+.dt-paginas { display: inline-flex; align-items: center; gap: 4px; }
+.dt-paginas__gap { padding: 0 4px; color: var(--ds-color-gray-400); }
+.dt-pagina { min-width: 28px; height: 28px; padding: 0 6px; display: inline-grid; place-items: center; border: 1px solid transparent; border-radius: var(--ds-radius-md); background: transparent; font-family: inherit; font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-500); cursor: pointer; font-variant-numeric: tabular-nums; }
+.dt-pagina:hover:not(:disabled) { background: var(--ds-color-gray-100); color: var(--ds-text); }
+.dt-pagina.is-active { border-color: var(--ds-color-green-100); background: color-mix(in srgb, var(--ds-color-green-100) 20%, var(--ds-tint-base)); color: var(--ds-text); font-weight: var(--ds-font-weight-semibold); }
+.dt-pagina:disabled { color: var(--ds-color-gray-300); cursor: default; }
+.dt-pagina:focus-visible { outline: 2px solid var(--ds-color-green-100); outline-offset: 1px; }
+
+/* Celdas de las dos tablas densas. */
+.celda-2 { display: flex; flex-direction: column; gap: 0; min-width: 0; line-height: 20px; }
+.celda-2__sub { font-size: var(--ds-font-size-body-sm); line-height: 16px; color: var(--ds-color-gray-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cobertura { display: inline-flex; align-items: center; gap: var(--ds-space-3); }
+.cobertura__barra { width: 72px; height: 4px; border-radius: 999px; background: var(--ds-color-gray-100); overflow: hidden; flex-shrink: 0; }
+.cobertura__barra > span { display: block; height: 100%; border-radius: inherit; background: var(--ds-color-yellow); }
+/* "✓ Enviada" / "● Sin enviar": tocarla pone o quita la marca, como el check de antes. */
+.envio-mini { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px 6px; margin: -4px -6px; border-radius: var(--ds-radius-sm); font-family: inherit; font-size: var(--ds-font-size-label); color: var(--ds-color-gray-500); cursor: pointer; white-space: nowrap; }
+.envio-mini:hover:not(:disabled) { background: var(--ds-color-gray-100); color: var(--ds-text); }
+.envio-mini:focus-visible { outline: 2px solid var(--ds-color-green-100); outline-offset: 1px; }
+.envio-mini.is-on { color: var(--ds-text); }
+.envio-mini.is-on svg { color: var(--ds-color-green-300); }
+.envio-mini__punto { width: 8px; height: 8px; background: var(--ds-color-yellow); }
+
+/* -- El panel de detalle (components/lista-con-detalle.tsx) ----------------------
+   Pegado al borde derecho y de arriba abajo, como un segundo panel de la pantalla:
+   la lista le deja su ancho (`.app-content.has-panel-lado`) y nada flota encima de
+   nada. Va por portal a <body> porque `.page` lleva un transform de su animación de
+   entrada y un `position: fixed` adentro se pegaría a ella y no a la ventana. */
+:root { --lado-ancho: 400px; }
+.app-content.has-panel-lado { padding-right: var(--lado-ancho); }
+.lado { position: fixed; top: 0; right: 0; bottom: 0; width: var(--lado-ancho); z-index: 40; display: flex; flex-direction: column; background: var(--ds-surface); border-left: 1px solid var(--ds-color-gray-200); }
+.lado__top { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); padding: var(--ds-space-4) var(--ds-space-3) var(--ds-space-2) var(--ds-space-5); flex-shrink: 0; }
+.lado__titulo { font-size: var(--ds-font-size-label); font-weight: var(--ds-font-weight-semibold); }
+.lado__iconos { display: flex; gap: 2px; }
+.lado__iconos .icon-btn { width: 32px; height: 32px; padding: 0; font-size: var(--ds-font-size-body-md); }
+.lado__cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--ds-space-2) var(--ds-space-5) var(--ds-space-5); }
+.lado__pie { display: flex; gap: var(--ds-space-2); padding: var(--ds-space-4) var(--ds-space-5); border-top: 1px solid var(--ds-color-gray-100); flex-shrink: 0; }
+.lado__pie > .ds-btn { flex: 1 1 0; min-width: 0; min-height: 40px; }
+.lado__pie > .ds-btn--layout-icon, .lado__pie > .lado__pie-chico { flex: 0 0 auto; }
+.lado--vacio { justify-content: center; }
+/* En el Modal (pantalla angosta) el pie es la botonera del Modal: mismo alto. */
+.modal--lado .ds-btn--xs { min-height: 40px; }
+
+/* Contenido del panel, igual en las dos pestañas. */
+.det__num { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ds-space-2) var(--ds-space-3); }
+.det__num h2 { font-size: var(--ds-font-size-subtitle-lg); line-height: var(--ds-line-height-subtitle-lg); font-weight: var(--ds-font-weight-semibold); }
+.det__sub { margin-top: 2px; font-size: var(--ds-font-size-label); color: var(--ds-color-gray-500); }
+.det__sub--fuerte { color: var(--ds-text); font-weight: var(--ds-font-weight-semibold); }
+.det__datos { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--ds-space-2) var(--ds-space-3); margin: var(--ds-space-4) 0 0; font-size: var(--ds-font-size-label); }
+.det__datos dt { color: var(--ds-color-gray-400); }
+.det__datos dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.det__datos .ds-muted { color: var(--ds-color-gray-400); }
+.det .ds-callout { margin-top: var(--ds-space-4); padding: var(--ds-space-3); border-radius: var(--ds-radius-md); }
+.det__h { display: flex; align-items: center; gap: var(--ds-space-2); margin: var(--ds-space-5) 0 var(--ds-space-2); font-size: var(--ds-font-size-label); font-weight: var(--ds-font-weight-semibold); }
+.det__nota { background: var(--ds-color-gray-100); border-radius: var(--ds-radius-md); padding: var(--ds-space-3); font-size: var(--ds-font-size-label); white-space: pre-wrap; overflow-wrap: anywhere; }
+.det__pista { margin-top: var(--ds-space-2); font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-400); }
+/* Pestañas del panel (Artículos / Actividad): subrayado verde como las de Compras. */
+.det__tabs { display: flex; gap: var(--ds-space-4); margin-top: var(--ds-space-5); border-bottom: 1px solid var(--ds-color-gray-200); }
+.det__tab { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: var(--ds-space-2) 0; margin-bottom: -1px; border-bottom: 2px solid transparent; font-family: inherit; font-size: var(--ds-font-size-label); font-weight: var(--ds-font-weight-semibold); color: var(--ds-color-gray-500); cursor: pointer; }
+.det__tab:hover { color: var(--ds-text); }
+.det__tab.is-active { color: var(--ds-text); border-bottom-color: var(--ds-color-green-100); }
+.det__tab:focus-visible { outline: 2px solid var(--ds-color-green-100); outline-offset: 2px; border-radius: var(--ds-radius-sm); }
+/* Mini-tabla de artículos/líneas: rótulos claros arriba, divisores entre filas. */
+.det__tabla { margin-top: var(--ds-space-3); border: 1px solid var(--ds-color-gray-200); border-radius: var(--ds-radius-md); overflow: hidden; }
+.det__fila { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ds-space-3); padding: 10px var(--ds-space-3); border-top: 1px solid var(--ds-color-gray-100); font-size: var(--ds-font-size-label); }
+.det__fila--head { border-top: 0; padding-top: var(--ds-space-2); padding-bottom: var(--ds-space-2); background: var(--ds-color-gray-100); color: var(--ds-color-gray-500); font-size: var(--ds-font-size-body-sm); font-weight: var(--ds-font-weight-semibold); }
+.det__fila.is-apagada .det__nombre, .det__fila.is-apagada .det__der { color: var(--ds-color-gray-400); }
+.det__desc { min-width: 0; }
+.det__nombre { overflow-wrap: anywhere; }
+.det__codigo { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--ds-space-1); margin-top: 2px; font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-400); }
+.det__der { flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.det__der small { display: block; font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-400); }
+.det__totales { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ds-space-1) var(--ds-space-4); margin-top: var(--ds-space-3); font-size: var(--ds-font-size-label); font-variant-numeric: tabular-nums; }
+.det__totales dt { color: var(--ds-color-gray-400); }
+.det__totales dd { margin: 0; text-align: right; }
+.det__totales .is-total { color: var(--ds-text); font-weight: var(--ds-font-weight-semibold); }
+/* Recepción: barra fina con el porcentaje. */
+.det__avance { display: flex; align-items: center; gap: var(--ds-space-3); }
+.det__avance-barra { flex: 1; height: 6px; border-radius: 999px; background: var(--ds-color-gray-100); overflow: hidden; }
+.det__avance-barra > span { display: block; height: 100%; border-radius: inherit; background: var(--ds-color-green-100); }
+.det__avance-pct { font-size: var(--ds-font-size-label); font-variant-numeric: tabular-nums; min-width: 36px; text-align: right; }
+/* Actividad: puntos en una línea vertical; verde lo hecho, amarillo lo que falta. */
+.det__actividad { list-style: none; margin: var(--ds-space-2) 0 0; padding: 0; }
+.det__evento { position: relative; display: flex; gap: var(--ds-space-3); padding: 0 0 var(--ds-space-3); font-size: var(--ds-font-size-label); }
+.det__evento::before { content: ""; position: absolute; left: 4px; top: 14px; bottom: -2px; width: 2px; background: var(--ds-color-gray-100); }
+.det__evento:last-child::before { display: none; }
+.det__evento-punto { position: relative; flex-shrink: 0; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--ds-color-green-100); }
+.det__evento-punto.is-pendiente { background: var(--ds-color-yellow); }
+.det__evento-punto.is-mal { background: var(--ds-color-red-100); }
+.det__evento-cuando { color: var(--ds-color-gray-400); font-size: var(--ds-font-size-body-sm); }
 
 @media (max-width: 760px) {
   /* "Ver por" baja a su propia línea y las pestañas se corren de lado en vez de

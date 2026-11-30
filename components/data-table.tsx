@@ -9,7 +9,8 @@ import {
   type Column, type ColumnDef, type FilterFn, type OnChangeFn, type SortingState, type ColumnFiltersState, type VisibilityState, type ColumnOrderState, type PaginationState,
 } from "@tanstack/react-table";
 import { Button, Card, Checkbox, ConfirmDialog, EmptyState, Field, Input, Modal, Select, Skeleton, useToast } from "@/components/ui";
-import { IconTable } from "@/components/icons";
+import { IconChevronDown, IconTable } from "@/components/icons";
+import { Icon } from "@/components/ds-icon";
 import { cuenta, num } from "@/lib/helpers";
 import { useStore } from "@/lib/store";
 import { visitaDe } from "@/lib/navegacion";
@@ -101,7 +102,7 @@ export function FilaExpandida({ abierta, colSpan, children, plano = false }: { a
 export function DataTable<T>({
   data, columns, tablaKey, getRowId, onRowClick, rowClassName, vacio = "No hay registros.", modoInicial = "tabla", renderExpanded,
   titulo = "Reporte", buscarPlaceholder = "Buscar en la tabla…", loading = false, columnVisibilityInicial, paginacion = true,
-  pageSizeInicial, resumen, claveMemoria,
+  pageSizeInicial, resumen, claveMemoria, densa = false, filtrosRapidos = [], nombreFilas,
 }: {
   data: T[];
   columns: ColumnDef<T, any>[];
@@ -111,6 +112,16 @@ export function DataTable<T>({
   // lista de órdenes compacta de Compras y la completa de Bodega comparten las Vistas
   // guardadas (`tablaKey`), pero no pueden pisarse las columnas a la vista.
   claveMemoria?: string;
+  // MODO DENSO (Solicitudes y Órdenes de Compras): barra de herramientas de 36 px con
+  // el buscador, los filtros de `filtrosRapidos` como desplegables y un embudo para
+  // filtrar por cualquier otra columna; encabezado claro en vez del negro, filas más
+  // bajas y un pie con "1–50 de 62 solicitudes" y las páginas numeradas. Los filtros
+  // salen del encabezado (ahí solo se ve el embudo de la columna que tiene uno puesto).
+  // Las demás tablas de la app no lo usan y quedan como estaban.
+  densa?: boolean;
+  filtrosRapidos?: string[];
+  // Cómo se llaman las filas en el pie: ["solicitud", "solicitudes"].
+  nombreFilas?: [string, string];
   getRowId?: (row: T) => string;
   onRowClick?: (row: T) => void;
   rowClassName?: (row: T) => string;
@@ -246,7 +257,7 @@ export function DataTable<T>({
       : { pageIndex: 0, pageSize: TODAS_LAS_FILAS },
   );
   const sinPaginar = pagination.pageSize >= TODAS_LAS_FILAS;
-  const [panel, setPanel] = useState<null | "cols" | "vistas" | "export">(null);
+  const [panel, setPanel] = useState<null | "cols" | "vistas" | "export" | "filtros">(null);
   // Cerrar el panel (Columnas/Vistas/Exportar) con Escape, como el resto de popovers.
   useEffect(() => {
     if (!panel) return;
@@ -590,10 +601,103 @@ export function DataTable<T>({
     w.document.close();
   };
 
-  return (
+  // ---- Modo denso: barra, menú de filtros y pie (ver la prop `densa`) ----
+  const filtrosBtnRef = useRef<HTMLButtonElement>(null);
+  const cuantosFiltros = (colId: string) => {
+    const col = table.getColumn(colId);
+    if (!col) return 0;
+    const fv = col.getFilterValue();
+    return isDateCol(col.columnDef)
+      ? ((fv as DateRange | undefined)?.from || (fv as DateRange | undefined)?.to ? 1 : 0)
+      : ((fv as string[] | undefined) ?? []).length;
+  };
+  const filtrables = table.getVisibleLeafColumns().filter((c) => c.getCanFilter());
+  const rapidos = filtrosRapidos.filter((id) => !!table.getColumn(id));
+  const otrosActivos = filtrables.filter((c) => !rapidos.includes(c.id)).reduce((n, c) => n + cuantosFiltros(c.id), 0);
+  const barraDensa = (
+    <>
+      <div className="dt-barra__izq">
+        {/* `cambiarBusqueda`: buscar también vuelve a la página 1. */}
+        <label className="dt-buscar-chico">
+          <Icon name="search" size="sm" />
+          <input value={globalFilter} onChange={(e) => cambiarBusqueda(e.target.value)} aria-label={buscarPlaceholder} placeholder={buscarPlaceholder} />
+        </label>
+        {rapidos.map((id) => {
+          const n = cuantosFiltros(id);
+          return (
+            <button key={id} type="button" className={`dt-desplegable${n ? " is-active" : ""}`}
+              aria-haspopup="dialog" aria-expanded={filterCol === id}
+              onClick={(e) => abrirFiltro(id, e.currentTarget)}>
+              {labelDe(id)}{n > 0 && <span className="dt-desplegable__n">{n}</span>}
+              <IconChevronDown size={16} />
+            </button>
+          );
+        })}
+        <button ref={filtrosBtnRef} type="button" className={`dt-desplegable dt-desplegable--icono${otrosActivos ? " is-active" : ""}`}
+          title="Filtrar por otra columna" aria-label="Filtrar por otra columna" aria-haspopup="menu" aria-expanded={panel === "filtros"}
+          onClick={() => setPanel(panel === "filtros" ? null : "filtros")}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 5h18l-7 8v6l-4 2v-8z" /></svg>
+          {otrosActivos > 0 && <span className="dt-desplegable__n">{otrosActivos}</span>}
+        </button>
+        {/* Lo que esconde filas se dice y se quita de un clic (ver la barra normal). */}
+        {escondidas > 0 && (
+          <span className="dt-resumen">
+            <span>{vistaEnUso ? `Vista «${vistaEnUso}»: ` : ""}viendo <span className="ds-strong">{num.format(filasFiltradas.length)}</span> de {num.format(data.length)}</span>
+            <button type="button" className="link-btn" onClick={quitarFiltros} title="Quitar la búsqueda y los filtros de columna">Quitar</button>
+          </span>
+        )}
+      </div>
+      <div className="dt-barra__der">
+        {/* Vistas solo si hay guardadas: se guardan desde "Columnas". */}
+        {vistas.length > 0 && (
+          <Button variant="white" size="xs" aria-haspopup="menu" aria-expanded={panel === "vistas"} onClick={() => setPanel(panel === "vistas" ? null : "vistas")}>Vistas</Button>
+        )}
+        <Button variant="white" size="xs" aria-haspopup="menu" aria-expanded={panel === "cols"} onClick={() => setPanel(panel === "cols" ? null : "cols")}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M15 4v16" /></svg>
+          Columnas
+        </Button>
+        <Button variant="white" size="xs" aria-haspopup="menu" aria-expanded={panel === "export"} onClick={() => setPanel(panel === "export" ? null : "export")} title="Exportar (CSV / PDF)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3v12" /><path d="M7 10l5 5 5-5" /><path d="M5 21h14" /></svg>
+          Exportar
+        </Button>
+      </div>
+    </>
+  );
+  const totalFilas = filasFiltradas.length;
+  const [filaSing, filaPlur] = nombreFilas ?? ["fila", "filas"];
+  const pIdx = table.getState().pagination.pageIndex;
+  const desde = totalFilas === 0 ? 0 : pIdx * pagination.pageSize + 1;
+  const hasta = Math.min(totalFilas, (pIdx + 1) * pagination.pageSize);
+  const pieDenso = (
+    <div className="dt-pie">
+      <span className="dt-pie__cuenta">
+        <span>{sinPaginar || pageCount <= 1
+          ? `${num.format(totalFilas)} ${totalFilas === 1 ? filaSing : filaPlur}`
+          : `${num.format(desde)}–${num.format(hasta)} de ${num.format(totalFilas)} ${filaPlur}`}</span>
+        {resumen ? resumen(filasFiltradas.map((r) => r.original)) : null}
+      </span>
+      {!sinPaginar && pageCount > 1 && (
+        <nav className="dt-paginas" aria-label="Páginas">
+          <button type="button" className="dt-pagina dt-pagina--flecha" aria-label="Página anterior" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 6l-6 6 6 6" /></svg>
+          </button>
+          {paginasVisibles(pIdx, pageCount).map((p, i) => p === null
+            ? <span key={`gap${i}`} className="dt-paginas__gap" aria-hidden>…</span>
+            : <button key={p} type="button" className={`dt-pagina${p === pIdx ? " is-active" : ""}`} aria-current={p === pIdx ? "page" : undefined}
+                aria-label={`Página ${p + 1}`} onClick={() => table.setPageIndex(p)}>{p + 1}</button>)}
+          <button type="button" className="dt-pagina dt-pagina--flecha" aria-label="Página siguiente" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+        </nav>
+      )}
+    </div>
+  );
+
+  const tabla = (
     <>
       {/* Toolbar */}
-      <div className="row row--between wrap gap-3 dt-toolbar" style={{ marginBottom: 14, alignItems: "center", position: "relative" }}>
+      <div className={densa ? "dt-barra" : "row row--between wrap gap-3 dt-toolbar"} style={densa ? undefined : { marginBottom: 14, alignItems: "center", position: "relative" }}>
+        {densa ? barraDensa : (<>
         <div className="row gap-3 wrap dt-buscar" style={{ flex: "1 1 340px", alignItems: "center" }}>
           {/* `cambiarBusqueda` y no `setGlobalFilter`: buscar también vuelve a la
               página 1 (el buscador es un filtro más). */}
@@ -628,7 +732,24 @@ export function DataTable<T>({
           </Button>
         </div>
 
+        </>)}
+
         {panel && <div onClick={() => setPanel(null)} style={{ position: "fixed", inset: 0, zIndex: 30 }} />}
+        {panel === "filtros" && (
+          <Card flat style={{ position: "absolute", left: filtrosBtnRef.current?.offsetLeft ?? 0, top: "calc(100% + 8px)", zIndex: 31, width: 240, maxHeight: 380, overflowY: "auto", padding: 8 }}>
+            <div className="ds-label ds-muted" style={{ padding: "4px 8px 8px" }}>Filtrar por</div>
+            {filtrables.map((c) => {
+              const n = cuantosFiltros(c.id);
+              return (
+                <button key={c.id} type="button" className="dt-filter-row"
+                  onClick={() => { setPanel(null); if (filtrosBtnRef.current) abrirFiltro(c.id, filtrosBtnRef.current); }}>
+                  <span>{labelDe(c.id)}</span>
+                  {n > 0 && <span className="dt-desplegable__n">{n}</span>}
+                </button>
+              );
+            })}
+          </Card>
+        )}
         {panel === "cols" && (
           <Card flat style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", zIndex: 31, width: 280, maxHeight: 380, overflowY: "auto", padding: 8 }}>
             <div className="ds-label ds-muted" style={{ padding: "4px 8px 8px" }}>Columnas — mostrar y ordenar</div>
@@ -647,6 +768,12 @@ export function DataTable<T>({
                 </div>
               );
             })}
+            {densa && (
+              <div className="dt-panel-pie">
+                <button type="button" className="link-btn" onClick={guardarVista}>Guardar como vista</button>
+                <button type="button" className="link-btn" onClick={resetVista}>Restablecer</button>
+              </div>
+            )}
           </Card>
         )}
         {panel === "vistas" && (
@@ -712,7 +839,7 @@ export function DataTable<T>({
       )}
 
       {/* Vista Grid (tarjetas) */}
-      {modo === "grid" ? (
+      {modo === "grid" && !densa ? (
         showSkeleton ? (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 12 }}>
             {skeletonRows.map((_, i) => (
@@ -744,7 +871,7 @@ export function DataTable<T>({
         /* Vista Tabla */
         <Card style={{ padding: 0, overflow: "hidden" }}>
           <div ref={wrapRef} className="ds-table-wrap" style={{ boxShadow: "none", overflowX: "auto" }}>
-            <table className="ds-table dt-dark">
+            <table className={densa ? "ds-table dt-claro" : "ds-table dt-dark"}>
               <thead>
                 {table.getHeaderGroups().map((hg) => (
                   <tr key={hg.id} className="dt-headrow">
@@ -764,6 +891,7 @@ export function DataTable<T>({
                         <th
                           key={h.id}
                           className={meta?.num ? "ds-num" : ""}
+                          aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                           draggable
                           onDragStart={(e) => { setDragCol(h.column.id); e.dataTransfer.effectAllowed = "move"; }}
                           onDragOver={(e) => { if (isTarget) e.preventDefault(); }}
@@ -841,7 +969,8 @@ export function DataTable<T>({
       {/* Paginación. Con "Todas" no hay páginas que pasar: se dice cuántas filas
           hay a la vista y se esconden las flechas, que no llevarían a ningún lado.
           Y si la pantalla pidió que esta tabla no se pagine, la barra ni aparece. */}
-      {paginacion && (
+      {paginacion && densa && pieDenso}
+      {paginacion && !densa && (
       <div className="row row--between wrap gap-3 mt-4 dt-pagination" style={{ alignItems: "center" }}>
         <span className="ds-body-sm ds-muted">
           {sinPaginar
@@ -875,6 +1004,17 @@ export function DataTable<T>({
       })()}
     </>
   );
+  return densa ? <div className="dt-densa">{tabla}</div> : tabla;
+}
+
+// Las páginas que se numeran en el pie denso: la primera, la última y las vecinas de
+// la actual, con "…" donde se salta. `null` es el salto.
+function paginasVisibles(actual: number, total: number): (number | null)[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+  const orden = [...new Set([0, total - 1, actual - 1, actual, actual + 1])].filter((p) => p >= 0 && p < total).sort((a, b) => a - b);
+  const out: (number | null)[] = [];
+  orden.forEach((p, i) => { if (i > 0 && p - orden[i - 1] > 1) out.push(null); out.push(p); });
+  return out;
 }
 
 // El número que hay dentro de un texto formateado ("₡54 540,00" → 54540), para poder

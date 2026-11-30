@@ -3,28 +3,28 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Badge, Button, FiltroChip, QtyRing, Tile, useToast } from "@/components/ui";
+import { Badge, Button, FiltroPastilla, QtyRing, useToast } from "@/components/ui";
 import { DataTable } from "@/components/data-table";
 import { IconWarning } from "@/components/icons";
 import { ListaConDetalle } from "@/components/lista-con-detalle";
 import { useStore } from "@/lib/store";
 import { useFiltroPantalla } from "@/lib/use-filtro-pantalla";
-import { cuenta, formatDate, num, pedidoCompraBadge, pedidoOrdenadoPct, pedidoLineaPendiente, ordenesPorPedido, recibidoPorLineaPedido, destinoCodigo, destinoLabel, tipoSolicitudBadge, comentarioDeSolicitud, claseDestinoSolicitud, destinoSolicitudBadge, almacenesDeSolicitud, todayISO } from "@/lib/helpers";
+import { cuenta, formatDate, num, numeroOrden, pedidoCompraBadge, pedidoOrdenadoPct, pedidoLineaPendiente, ordenesPorPedido, recibidoPorLineaPedido, destinoCodigo, destinoLabel, tipoSolicitudBadge, comentarioDeSolicitud, claseDestinoSolicitud, destinoSolicitudBadge, almacenesDeSolicitud, todayISO } from "@/lib/helpers";
 import { FILTROS_SOLICITUDES, conteoSolicitudes, diasDesde, esperaTexto, filtrarSolicitudes, type FiltroSolicitudes } from "@/lib/compras-solicitudes";
 import { useVariantes } from "@/lib/use-variantes";
 import type { Pedido } from "@/lib/types";
 
 // La pestaña "Solicitudes" de Compras: lo que pidió Ingeniería, con el avance de sus
-// órdenes. Es una LISTA CON DETALLE AL LADO: tocar una fila no saca de la pantalla,
-// abre la solicitud en el panel de la derecha (artículos, a dónde entra, en qué
-// órdenes va) y desde ahí se arma la orden o se abre la solicitud completa. Así se
-// recorre la cola de a una sin ir y volver del detalle por cada solicitud.
+// órdenes. Es una LISTA CON DETALLE AL LADO (components/lista-con-detalle.tsx): tocar
+// una fila abre la solicitud en el panel de la derecha y desde ahí se arma la orden o
+// se abre la solicitud completa, sin ir y volver del detalle por cada una.
 //
-// Arriba van cuatro tarjetas con la cola de trabajo (Por gestionar, Sin orden,
-// Parcialmente ordenadas, Urgentes) y debajo tres pastillas para consultar el resto
-// (Todas, 100 % ordenadas, Archivadas). Las siete son UN solo filtro: ver
-// lib/compras-solicitudes.ts. El armazón lista + panel es components/lista-con-detalle.tsx,
-// el mismo de la pestaña Órdenes.
+// Arriba, una sola fila de pastillas: la cola de trabajo (Por gestionar, Sin OC,
+// Parciales, Urgentes) y lo que se consulta (Todas, 100 % ordenadas, Archivadas). Las
+// siete son UN solo filtro: ver lib/compras-solicitudes.ts. La tabla va en modo denso
+// (ver `densa` en components/data-table.tsx).
+
+const PRIORIDAD: Record<string, string> = { urgente: "Urgente", alta: "Alta", normal: "Normal" };
 
 export function ComprasSolicitudes() {
   const { pedidos, ordenes, setBorrador } = useStore();
@@ -36,7 +36,7 @@ export function ComprasSolicitudes() {
   // existe dejaba la tabla vacía sin nada en qué tocar para salir.
   //
   // Arranca en "Por gestionar" y no en "Todas": esta pestaña es la cola de trabajo, y
-  // lo que ya se ordenó completo es consulta. "Todas" está a un toque, abajo.
+  // lo que ya se ordenó completo es consulta. "Todas" está en la misma fila.
   const [filtro, elegirFiltro] = useFiltroPantalla<FiltroSolicitudes>(
     "adelante_oc_kpi_solicitudes-prov", "gestionar",
     (v) => (FILTROS_SOLICITUDES as string[]).includes(v),
@@ -46,8 +46,8 @@ export function ComprasSolicitudes() {
   // dibuja, así que se cae a la cola de trabajo para no dejar una tabla vacía sin salida.
   const filtroVivo: FiltroSolicitudes = filtro === "archivadas" && n.archivadas === 0 ? "gestionar" : filtro;
   const base = useMemo(() => filtrarSolicitudes(pedidos, filtroVivo), [pedidos, filtroVivo]);
-  // Tocar la tarjeta que ya está elegida la suelta y vuelve a la cola completa: sin
-  // esto, la única salida de "Urgentes" era adivinar que "Por gestionar" la quita.
+  // Tocar la que ya está elegida la suelta y vuelve a la cola completa: sin esto, la
+  // única salida de "Urgentes" era adivinar que "Por gestionar" la quita.
   const tocar = (f: FiltroSolicitudes) => elegirFiltro(filtroVivo === f && f !== "gestionar" ? "gestionar" : f);
 
   // Índice recibido-por-línea: un pase sobre las órdenes en vez de recorrerlas
@@ -87,56 +87,41 @@ export function ComprasSolicitudes() {
       cell: (c) => {
         const p = c.row.original;
         return (
-          <div>
-            <div className="ds-strong ds-nowrap">{p.numero}</div>
-            <div className="ds-muted ds-body-sm ds-nowrap">{cuenta(p.lineas.length, "artículo", "artículos")} · {tipoSolicitudBadge(p.tipoSolicitud).label}</div>
+          <div className="celda-2">
+            <span className="ds-strong ds-nowrap">{p.numero}</span>
+            <span className="celda-2__sub">{cuenta(p.lineas.length, "artículo", "artículos")} · {tipoSolicitudBadge(p.tipoSolicitud).label}</span>
           </div>
         );
       },
     },
     {
       id: "obra", header: "Destino", accessorFn: (p) => `${destinoCodigo(p)} ${destinoLabel(p)}`.trim(), meta: { label: "Destino" },
-      cell: (c) => { const p = c.row.original; return <div><div className="ds-strong ds-body-sm">{destinoCodigo(p)}</div><div className="ds-muted ds-body-sm ds-truncate" style={{ maxWidth: 200 }} title={destinoLabel(p)}>{destinoLabel(p)}</div></div>; },
+      cell: (c) => { const p = c.row.original; return <div className="celda-2"><span className="ds-nowrap">{destinoCodigo(p)}</span><span className="celda-2__sub" style={{ maxWidth: 220 }} title={destinoLabel(p)}>{destinoLabel(p)}</span></div>; },
     },
-    {
-      // Lo útil acá es la ORDEN: su número, y poder abrirla. El estado ("parcialmente
-      // ordenado") queda como apoyo, y solo cuando falta algo por ordenar.
-      id: "estado", header: "Orden de compra", meta: { label: "Orden de compra" },
-      // El buscador de la tabla encuentra por N.º de orden además del estado.
-      accessorFn: (p) => [...(ocsPorPedido.get(p.numero) ?? []).map((o) => o.numero), pedidoCompraBadge(p).label].join(" "),
-      cell: (c) => {
-        const p = c.row.original;
-        const ocs = ocsPorPedido.get(p.numero) ?? [];
-        const b = pedidoCompraBadge(p);
-        return (
-          <div className="col" style={{ gap: 4, alignItems: "flex-start" }}>
-            {ocs.length > 0 && (
-              <div className="row gap-2 wrap">
-                {ocs.map((o) => (
-                  <button key={o.id} type="button" className="chip-link" title={`Abrir la orden ${o.numero}`}
-                    onClick={(e) => { e.stopPropagation(); router.push(`/proveeduria/ordenes/${o.id}`); }}>
-                    {o.numero}<span className="chip-link__ir" aria-hidden>↗</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {/* En la archivada el badge va SIEMPRE: es su estado, no un avance, y sin
-                él una solicitud cerrada al 100% no se distinguía de una normal. */}
-            {(p.estado === "cerrado" || ocs.length === 0 || pedidoOrdenadoPct(p) < 100) && <Badge tone={b.tone}>{b.label}</Badge>}
-          </div>
-        );
-      },
-    },
+    { id: "fecha", header: "Fecha", accessorFn: (p) => p.fecha, meta: { label: "Fecha", date: true }, cell: (c) => <span className="ds-nowrap">{formatDate(c.getValue())}</span> },
     {
       // "Normal" va en texto y no en pastilla: con una pastilla gris en cada fila, las
       // dos que importan (Alta, Urgente) se perdían entre cuarenta iguales.
-      id: "prioridad", header: "Prioridad", accessorFn: (p) => p.prioridad, meta: { label: "Prioridad" },
-      cell: (c) => { const p = c.row.original; return p.prioridad === "urgente" ? <Badge tone="red">Urgente</Badge> : p.prioridad === "alta" ? <Badge tone="yellow">Alta</Badge> : <span className="ds-muted ds-body-sm">Normal</span>; },
+      id: "prioridad", header: "Prioridad", accessorFn: (p) => PRIORIDAD[p.prioridad] ?? p.prioridad, meta: { label: "Prioridad" },
+      cell: (c) => { const p = c.row.original; return p.prioridad === "urgente" ? <Badge tone="red">Urgente</Badge> : p.prioridad === "alta" ? <Badge tone="yellow">Alta</Badge> : <span className="ds-muted">Normal</span>; },
     },
-    { id: "fecha", header: "Fecha", accessorFn: (p) => p.fecha, meta: { label: "Fecha", date: true }, cell: (c) => <span className="ds-nowrap">{formatDate(c.getValue())}</span> },
+    {
+      // CUÁNTO DE LA SOLICITUD YA TIENE ORDEN. La fracción cuenta artículos con orden
+      // (no cantidades): "3/7" se lee de una; la barra sí va por cantidades.
+      id: "estado", header: "Cobertura", meta: { label: "Cobertura" },
+      accessorFn: (p) => coberturaDe(p).label,
+      cell: (c) => <Cobertura pedido={c.row.original} />,
+    },
     // De acá para abajo, columnas que arrancan OCULTAS (ver `columnVisibilityInicial`):
     // lo dicen el panel o la segunda línea de "Solicitud", pero se pueden prender en
     // "Columnas", filtrar por ellas y el buscador las sigue mirando.
+    {
+      // Los N.º de orden de compra, para que el buscador encuentre la solicitud por
+      // la orden en la que entró (en el panel se ven y se abren).
+      id: "ocs", header: "Orden de compra", meta: { label: "Orden de compra" },
+      accessorFn: (p) => (ocsPorPedido.get(p.numero) ?? []).map((o) => o.numero).join(" "),
+      cell: (c) => <span className="ds-body-sm">{c.getValue() || "—"}</span>,
+    },
     { id: "tipo", header: "Tipo", accessorFn: (p) => tipoSolicitudBadge(p.tipoSolicitud).label, meta: { label: "Tipo" }, cell: (c) => { const t = tipoSolicitudBadge(c.row.original.tipoSolicitud); return <Badge tone={t.tone}>{t.label}</Badge>; } },
     {
       // A DÓNDE ENTRA EL MATERIAL, que es otra cosa que PARA QUÉ OBRA es. Lo de almacén
@@ -148,12 +133,7 @@ export function ComprasSolicitudes() {
         const p = c.row.original;
         const d = destinoSolicitudBadge(claseDestinoSolicitud(p));
         const almacenes = almacenesDeSolicitud(p);
-        return (
-          <div title={d.ayuda}>
-            <Badge tone={d.tone}>{d.label}</Badge>
-            {!!almacenes.length && <div className="ds-muted ds-body-sm ds-truncate" style={{ maxWidth: 140, marginTop: 2 }}>{almacenes.join(" · ")}</div>}
-          </div>
-        );
+        return <div className="celda-2" title={d.ayuda}><span>{d.label}</span>{!!almacenes.length && <span className="celda-2__sub">{almacenes.join(" · ")}</span>}</div>;
       },
     },
     // El comentario del ingeniero, sin los encabezados internos que le apila encima
@@ -164,59 +144,82 @@ export function ComprasSolicitudes() {
     { id: "entregado", header: "Entregado", accessorFn: (p) => entregadoPct(p), meta: { label: "Entregado" }, enableColumnFilter: false, cell: (c) => { const p = c.row.original; const total = p.lineas.reduce((s, l) => s + l.cantidad, 0); return <div className="row gap-3" style={{ alignItems: "center" }}><QtyRing recibida={recibidoDe(p)} total={total} /><span className="ds-body-sm ds-muted">{entregadoPct(p)}%</span></div>; } },
   ], [recibidoPorLinea, ocsPorPedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
-
   return (
-    // El panel va al lado de TODO —tarjetas, pastillas y tabla— y no solo de la
-    // tabla: así arranca arriba, a la altura de las tarjetas, y le queda alto para
-    // los artículos sin tener que bajar primero.
-    <ListaConDetalle abierto={!!sel} rotulo="Detalle de solicitud" tituloModal={sel?.numero ?? ""}
+    <ListaConDetalle abierto={!!sel} titulo="Solicitud" tituloModal={sel?.numero ?? ""}
       vacio={{ titulo: "Elegí una solicitud", hint: "Tocá una fila para ver sus artículos y armar la orden sin salir de la lista." }}
       onCerrar={() => setSelId(null)}
+      onAbrir={sel ? () => verSolicitud(sel) : undefined}
       // `conNumero`: al lado, el N.º va en el cuerpo; encima, ya es el título del Modal.
       cuerpo={(alLado) => sel && (
-        <DetalleSolicitud pedido={sel} ocs={ocsPorPedido.get(sel.numero) ?? []} recibidoPorLinea={recibidoPorLinea}
+        <DetalleSolicitud key={sel.id} pedido={sel} ocs={ocsPorPedido.get(sel.numero) ?? []}
           conNumero={alLado} onAbrirOrden={(id) => router.push(`/proveeduria/ordenes/${id}`)} />
       )}
       pie={sel && <AccionesSolicitud pedido={sel} onVer={() => verSolicitud(sel)} onCrear={() => crearOrden(sel)} />}>
-      {/* LA COLA DE TRABAJO. "Por gestionar" es la suma de las dos de al lado, y
-          "Urgentes" sale de esa misma cola (una urgente ya ordenada no le toca a nadie). */}
-      <div className="tiles" role="group" aria-label="Filtrar solicitudes">
-        <Tile value={num.format(n.gestionar)} label="Por gestionar" accent="var(--ds-text)" onClick={() => tocar("gestionar")} active={filtroVivo === "gestionar"} />
-        <Tile value={num.format(n.pendiente)} label="Sin orden de compra" accent="var(--ds-color-gray-300)" onClick={() => tocar("pendiente")} active={filtroVivo === "pendiente"} />
-        <Tile value={num.format(n.parcial)} label="Parcialmente ordenadas" accent="var(--ds-color-yellow)" onClick={() => tocar("parcial")} active={filtroVivo === "parcial"} />
-        <Tile value={num.format(n.urgentes)} label="Urgentes" accent="var(--ds-color-red-100)" onClick={() => tocar("urgentes")} active={filtroVivo === "urgentes"} />
-      </div>
-
-      <div className="filtros" role="group" aria-label="Consultar">
-        <FiltroChip value={num.format(n.todas)} label="Todas" accent="var(--ds-color-green-100)" onClick={() => elegirFiltro("todas")} active={filtroVivo === "todas"} />
-        <FiltroChip value={num.format(n.ordenado)} label="100% ordenadas" accent="var(--ds-color-green-200)" onClick={() => elegirFiltro("ordenado")} active={filtroVivo === "ordenado"} />
+      {/* LA COLA DE TRABAJO y, en la misma fila, lo que se consulta. "Por gestionar"
+          es Sin OC + Parciales; "Urgentes" sale de esa misma cola. */}
+      <div className="pastillas mt-4" role="group" aria-label="Filtrar solicitudes">
+        <FiltroPastilla label="Por gestionar" value={num.format(n.gestionar)} active={filtroVivo === "gestionar"} onClick={() => tocar("gestionar")}
+          title="Lo que todavía hay que comprar: sin orden de compra o parcialmente ordenadas" />
+        <FiltroPastilla label="Sin OC" value={num.format(n.pendiente)} active={filtroVivo === "pendiente"} onClick={() => tocar("pendiente")}
+          title="Sin orden de compra" />
+        <FiltroPastilla label="Parciales" value={num.format(n.parcial)} active={filtroVivo === "parcial"} onClick={() => tocar("parcial")}
+          title="Parcialmente ordenadas" />
+        <FiltroPastilla label="Urgentes" value={num.format(n.urgentes)} punto="var(--ds-color-red-100)" active={filtroVivo === "urgentes"} onClick={() => tocar("urgentes")}
+          title="Urgentes que todavía falta ordenar" />
+        <FiltroPastilla label="Todas" value={num.format(n.todas)} active={filtroVivo === "todas"} onClick={() => elegirFiltro("todas")} />
+        <FiltroPastilla label="100% ordenadas" value={num.format(n.ordenado)} active={filtroVivo === "ordenado"} onClick={() => tocar("ordenado")} />
         {/* Solo si hay: una pastilla en 0 permanente es ruido. */}
         {n.archivadas > 0 && (
-          <FiltroChip value={num.format(n.archivadas)} label="Archivadas" accent="var(--ds-color-gray-400)" onClick={() => elegirFiltro("archivadas")} active={filtroVivo === "archivadas"} />
+          <FiltroPastilla label="Archivadas" value={num.format(n.archivadas)} active={filtroVivo === "archivadas"} onClick={() => tocar("archivadas")} />
         )}
       </div>
 
-      <div className="mt-4">
-        <DataTable data={base} columns={columns} tablaKey="solicitudes-prov" buscarPlaceholder="Buscar por N.º, material u obra…" getRowId={(p) => p.id}
-          onRowClick={(p) => setSelId(p.id)}
-          columnVisibilityInicial={{ tipo: false, entraA: false, comentario: false, solicitante: false, lineas: false, entregado: false }}
-          vacio={filtroVivo === "archivadas" ? "Todavía no hay solicitudes archivadas." : filtroVivo === "urgentes" ? "No hay urgentes por gestionar." : "No hay solicitudes que coincidan."}
-          rowClassName={(p) => [p.estado === "cerrado" ? "dt-row-archivada" : "", p.id === selId ? "is-panel" : ""].filter(Boolean).join(" ")} />
-      </div>
+      <DataTable data={base} columns={columns} tablaKey="solicitudes-prov" densa filtrosRapidos={["obra", "prioridad"]}
+        nombreFilas={["solicitud", "solicitudes"]}
+        buscarPlaceholder="Buscar solicitud, material u obra…" getRowId={(p) => p.id}
+        onRowClick={(p) => setSelId(p.id)}
+        columnVisibilityInicial={{ ocs: false, tipo: false, entraA: false, comentario: false, solicitante: false, lineas: false, entregado: false }}
+        vacio={filtroVivo === "archivadas" ? "Todavía no hay solicitudes archivadas." : filtroVivo === "urgentes" ? "No hay urgentes por gestionar." : "No hay solicitudes que coincidan."}
+        rowClassName={(p) => [p.estado === "cerrado" ? "dt-row-archivada" : "", p.id === selId ? "is-panel" : ""].filter(Boolean).join(" ")} />
     </ListaConDetalle>
+  );
+}
+
+// ----------------------------------------------------------------------------
+// Cobertura: cuánto de la solicitud ya tiene orden de compra.
+
+function coberturaDe(p: Pedido): { label: string; tone: string; pct: number; conOrden: number; total: number } {
+  const vivas = p.lineas.filter((l) => !l.devuelta);
+  const conOrden = vivas.filter((l) => l.cantidadOrdenada > 0).length;
+  const pct = pedidoOrdenadoPct(p);
+  if (p.estado === "cerrado") return { label: "Archivada", tone: "gray", pct, conOrden, total: vivas.length };
+  if (pct >= 100) return { label: "Ordenada", tone: "green", pct, conOrden, total: vivas.length };
+  if (pct > 0) return { label: "Parcial", tone: "yellow", pct, conOrden, total: vivas.length };
+  return { label: "Sin OC", tone: "gray", pct, conOrden, total: vivas.length };
+}
+
+function Cobertura({ pedido }: { pedido: Pedido }) {
+  const c = coberturaDe(pedido);
+  if (c.label !== "Parcial") return <Badge tone={c.tone}>{c.label}</Badge>;
+  return (
+    <span className="cobertura" title={`${c.conOrden} de ${c.total} artículos ya tienen orden de compra · ${c.pct} % de las cantidades`}>
+      <Badge tone="yellow">Parcial · {c.conOrden}/{c.total}</Badge>
+      <span className="cobertura__barra" aria-hidden><span style={{ width: `${c.pct}%` }} /></span>
+    </span>
   );
 }
 
 // ----------------------------------------------------------------------------
 // El contenido del panel: lo mismo al lado o encima de la lista.
 
-function DetalleSolicitud({ pedido: p, ocs, recibidoPorLinea, conNumero, onAbrirOrden }: {
+function DetalleSolicitud({ pedido: p, ocs, conNumero, onAbrirOrden }: {
   pedido: Pedido;
   ocs: { id: string; numero: string }[];
-  recibidoPorLinea: Map<string, number>;
   conNumero: boolean;
   onAbrirOrden: (id: string) => void;
 }) {
+  const { ordenes } = useStore();
+  const [pestana, setPestana] = useState<"articulos" | "actividad">("articulos");
   // Las variantes se piden a BC SOLO de la solicitud abierta, no de toda la lista
   // (son cientos de materiales).
   const variantes = useVariantes(p.lineas.map((l) => l.articuloId));
@@ -229,101 +232,135 @@ function DetalleSolicitud({ pedido: p, ocs, recibidoPorLinea, conNumero, onAbrir
   const cerrada = p.estado === "cerrado";
   const devueltas = p.lineas.filter((l) => l.devuelta).length;
   const sinVariante = cerrada ? 0 : p.lineas.filter((l) => pedidoLineaPendiente(l) > 0 && variantes.falta(l.articuloId, l.variantCode)).length;
+  const pendientes = cerrada ? 0 : p.lineas.filter((l) => pedidoLineaPendiente(l) > 0).length;
+
+  // LA ACTIVIDAD se arma con lo que la solicitud ya trae (cuándo se pidió, en qué
+  // órdenes entró y cuándo, si se devolvió), sin pedir la bitácora: es un resumen de
+  // un vistazo; el historial completo está en la solicitud.
+  const eventos = useMemo(() => {
+    const ev: { fecha: string; texto: React.ReactNode; quien?: string; tono?: "pendiente" | "mal" }[] = [
+      { fecha: p.fecha, texto: "Solicitud enviada", quien: p.solicitante },
+    ];
+    for (const o of ocs) {
+      const orden = ordenes.find((x) => x.id === o.id);
+      ev.push({
+        fecha: orden?.fecha ?? p.fecha,
+        texto: <>Entró en la orden <button type="button" className="link-btn" onClick={() => onAbrirOrden(o.id)}>{orden ? numeroOrden(orden) : o.numero}</button></>,
+        quien: orden?.creadoPor,
+      });
+    }
+    if (p.devolucion) ev.push({ fecha: p.devolucion.fecha, texto: `Devuelta al ingeniero${p.devolucion.motivo ? `: ${p.devolucion.motivo}` : ""}`, quien: p.devolucion.usuario, tono: "mal" });
+    ev.sort((a, c) => (a.fecha || "").localeCompare(c.fecha || ""));
+    if (!cerrada && pendientes > 0) ev.push({ fecha: "", texto: `Falta ordenar ${cuenta(pendientes, "artículo", "artículos")}`, tono: "pendiente" });
+    if (cerrada) ev.push({ fecha: "", texto: "Archivada: lo que faltaba se dio de baja" });
+    return ev;
+  }, [p, ocs, ordenes, cerrada, pendientes, onAbrirOrden]);
 
   return (
-    <>
-      <div className="row gap-3 wrap" style={{ alignItems: "center" }}>
-        {conNumero && <h2 className="ds-subtitle-lg">{p.numero}</h2>}
+    <div className="det">
+      <div className="det__num">
+        {conNumero && <h2>{p.numero}</h2>}
         <Badge tone={b.tone}>{b.label}</Badge>
         {p.prioridad === "urgente" && <Badge tone="red">Urgente</Badge>}
         {p.prioridad === "alta" && <Badge tone="yellow">Alta</Badge>}
       </div>
-      <p className="ds-muted ld-panel__sub">{tipo.label} · {cuenta(p.lineas.length, "artículo", "artículos")}</p>
+      <p className="det__sub">{tipo.label} · {cuenta(p.lineas.length, "artículo", "artículos")}</p>
 
-      <dl className="rev-datos ld-panel__datos">
+      <dl className="det__datos">
         <dt>Solicitado por</dt><dd>{p.solicitante || "—"}</dd>
-        <dt>Fecha</dt><dd>{formatDate(p.fecha)}{espera && <span className="rev-datos__nota ds-muted"> · {espera}</span>}</dd>
-        <dt>Destino</dt><dd>{destinoCodigo(p)}{destinoLabel(p) && <span className="rev-datos__nota ds-muted"> · {destinoLabel(p)}</span>}</dd>
-        <dt>Entra a</dt><dd title={entra.ayuda}>{entra.label}{!!almacenes.length && <span className="rev-datos__nota ds-muted"> · {almacenes.join(" · ")}</span>}</dd>
+        <dt>Fecha</dt><dd>{formatDate(p.fecha)}{espera && <span className="ds-muted"> · {espera}</span>}</dd>
+        <dt>Destino</dt><dd>{destinoCodigo(p)}{destinoLabel(p) && <span className="ds-muted"> · {destinoLabel(p)}</span>}</dd>
+        <dt>Recepción</dt><dd title={entra.ayuda}>{entra.label}{!!almacenes.length && <span className="ds-muted"> · {almacenes.join(" · ")}</span>}</dd>
       </dl>
 
       {/* Avisos solo cuando cambian lo que se puede hacer con la solicitud. */}
       {cerrada && (
-        <div className="ds-callout mt-4">
-          <span className="ds-callout__icon"><IconWarning size={18} /></span>
-          <div><div className="ds-callout__title">Archivada</div><div className="ds-callout__body">Lo que faltaba por ordenar se dio de baja: ya no se compra.</div></div>
-        </div>
+        <Aviso titulo="Archivada">Lo que faltaba por ordenar se dio de baja: ya no se compra.</Aviso>
       )}
       {devueltas > 0 && (
-        <div className="ds-callout ds-callout--yellow mt-4">
-          <span className="ds-callout__icon"><IconWarning size={18} /></span>
-          <div>
-            <div className="ds-callout__title">{cuenta(devueltas, "línea devuelta", "líneas devueltas")} al ingeniero</div>
-            <div className="ds-callout__body">No se pueden ordenar hasta que {p.solicitante || "quien la pidió"} las corrija.</div>
-          </div>
-        </div>
+        <Aviso tono="yellow" titulo={`${cuenta(devueltas, "línea devuelta", "líneas devueltas")} al ingeniero`}>
+          No se pueden ordenar hasta que {p.solicitante || "quien la pidió"} las corrija.
+        </Aviso>
       )}
       {sinVariante > 0 && (
-        <div className="ds-callout ds-callout--yellow mt-4">
-          <span className="ds-callout__icon"><IconWarning size={18} /></span>
-          <div>
-            <div className="ds-callout__title">{cuenta(sinVariante, "línea sin variante", "líneas sin variante")}</div>
-            <div className="ds-callout__body">El material tiene varias variantes en Business Central y la solicitud no dice cuál. Elegila al armar la orden.</div>
-          </div>
-        </div>
+        <Aviso tono="yellow" titulo={cuenta(sinVariante, "línea sin variante", "líneas sin variante")}>
+          El material tiene varias variantes en Business Central y la solicitud no dice cuál. Elegila al armar la orden.
+        </Aviso>
       )}
 
-      <h3 className="ld-panel__h">Artículos <span className="tab-compras__n">{p.lineas.length}</span></h3>
-      <ul className="ld-lineas" aria-label="Artículos de la solicitud">
-        {p.lineas.map((l) => {
-          const ordenada = Math.min(l.cantidadOrdenada, l.cantidad);
-          const recibida = recibidoPorLinea.get(l.id) ?? 0;
-          // El estado de la línea, solo cuando dice algo: "falta todo" es lo normal
-          // de una solicitud por gestionar y repetirlo en cada línea es ruido.
-          const estado = l.devuelta ? <span className="ds-pending-text">Devuelta</span>
-            : ordenada >= l.cantidad ? (recibida >= l.cantidad ? "Ordenada y recibida" : "Ordenada")
-            : ordenada > 0 ? `Ordenado ${num.format(ordenada)} de ${num.format(l.cantidad)}`
-            : null;
-          const variante = l.variantCode ? variantes.etiqueta(l.articuloId, l.variantCode) : "";
-          return (
-            <li key={l.id} className={`ld-lineas__fila ${l.devuelta || (cerrada && ordenada < l.cantidad) ? "is-apagada" : ""}`}>
-              <div className="ld-lineas__desc">
-                <div className="ld-lineas__nombre">{l.descripcion}</div>
-                <div className="ds-muted ds-body-sm">
-                  {[l.articuloId, variante].filter(Boolean).join(" · ")}
-                  {!l.variantCode && !cerrada && variantes.falta(l.articuloId, l.variantCode) && <> · <span className="ds-pending-text">Sin variante</span></>}
-                  {estado && <> · {estado}</>}
+      <div className="det__tabs" role="tablist" aria-label="Detalle">
+        <button type="button" role="tab" aria-selected={pestana === "articulos"} className={`det__tab${pestana === "articulos" ? " is-active" : ""}`} onClick={() => setPestana("articulos")}>
+          Artículos <span className="tab-compras__n">{p.lineas.length}</span>
+        </button>
+        <button type="button" role="tab" aria-selected={pestana === "actividad"} className={`det__tab${pestana === "actividad" ? " is-active" : ""}`} onClick={() => setPestana("actividad")}>
+          Actividad
+        </button>
+      </div>
+
+      {pestana === "articulos" ? (
+        <>
+          <div className="det__tabla" role="table" aria-label="Artículos de la solicitud">
+            <div className="det__fila det__fila--head" role="row"><span role="columnheader">Material</span><span role="columnheader">Pendiente</span></div>
+            {p.lineas.map((l) => {
+              const pend = cerrada ? 0 : pedidoLineaPendiente(l);
+              const variante = l.variantCode ? variantes.etiqueta(l.articuloId, l.variantCode) : "";
+              // Lo que dice la línea cuando ya no hay nada que ordenar de ella.
+              const yaNo = l.devuelta ? <span className="ds-pending-text">Devuelta</span>
+                : cerrada && l.cantidadOrdenada < l.cantidad ? "Dada de baja"
+                : "Ordenada";
+              return (
+                <div key={l.id} role="row" className={`det__fila${pend <= 0 ? " is-apagada" : ""}`}>
+                  <div className="det__desc" role="cell">
+                    <div className="det__nombre">{l.descripcion}</div>
+                    <div className="det__codigo">
+                      {[l.articuloId, variante].filter(Boolean).join(" · ")}
+                      {!l.variantCode && pend > 0 && variantes.falta(l.articuloId, l.variantCode) && <> · <span className="ds-pending-text">Sin variante</span></>}
+                    </div>
+                  </div>
+                  <div className="det__der" role="cell">
+                    {pend > 0
+                      ? <>{num.format(pend)} <span className="ds-muted">{l.unidad}</span>{pend < l.cantidad && <small>de {num.format(l.cantidad)}</small>}</>
+                      : <small>{yaNo}</small>}
+                  </div>
                 </div>
-              </div>
-              <div className="ld-lineas__cant">
-                <span className="ds-strong">{num.format(l.cantidad)}</span>
-                <span className="ds-muted ds-body-sm">{l.unidad}</span>
+              );
+            })}
+          </div>
+          <p className="det__pista">
+            {cerrada ? "La solicitud está archivada."
+              : pendientes ? `${cuenta(pendientes, "artículo pendiente", "artículos pendientes")} de ordenar.`
+              : "Todo ya tiene orden de compra."}
+          </p>
+          {comentario && (
+            <>
+              <h3 className="det__h">Observaciones</h3>
+              <p className="det__nota">{comentario}</p>
+            </>
+          )}
+        </>
+      ) : (
+        <ol className="det__actividad">
+          {eventos.map((e, i) => (
+            <li key={i} className="det__evento">
+              <span className={`det__evento-punto${e.tono ? ` is-${e.tono}` : ""}`} aria-hidden />
+              <div>
+                <div>{e.texto}</div>
+                {(e.fecha || e.quien) && <div className="det__evento-cuando">{[e.fecha ? formatDate(e.fecha) : "", e.quien].filter(Boolean).join(" · ")}</div>}
               </div>
             </li>
-          );
-        })}
-      </ul>
-
-      {ocs.length > 0 && (
-        <>
-          <h3 className="ld-panel__h">Órdenes de compra <span className="tab-compras__n">{ocs.length}</span></h3>
-          <div className="row gap-2 wrap">
-            {ocs.map((o) => (
-              <button key={o.id} type="button" className="chip-link" title={`Abrir la orden ${o.numero}`} onClick={() => onAbrirOrden(o.id)}>
-                {o.numero}<span className="chip-link__ir" aria-hidden>↗</span>
-              </button>
-            ))}
-          </div>
-        </>
+          ))}
+        </ol>
       )}
+    </div>
+  );
+}
 
-      {comentario && (
-        <>
-          <h3 className="ld-panel__h">Observaciones</h3>
-          <p className="ld-panel__nota">{comentario}</p>
-        </>
-      )}
-    </>
+function Aviso({ tono, titulo, children }: { tono?: "red" | "yellow" | "green"; titulo: string; children: React.ReactNode }) {
+  return (
+    <div className={`ds-callout${tono ? ` ds-callout--${tono}` : ""}`}>
+      <span className="ds-callout__icon"><IconWarning size={18} /></span>
+      <div><div className="ds-callout__title">{titulo}</div><div className="ds-callout__body">{children}</div></div>
+    </div>
   );
 }
 
@@ -331,8 +368,8 @@ function AccionesSolicitud({ pedido: p, onVer, onCrear }: { pedido: Pedido; onVe
   const hayPendiente = p.estado !== "cerrado" && p.lineas.some((l) => pedidoLineaPendiente(l) > 0);
   return (
     <>
-      <Button variant="white" onClick={onVer}>Ver solicitud</Button>
-      <Button onClick={onCrear} disabled={!hayPendiente}
+      <Button variant="white" size="xs" onClick={onVer}>Ver solicitud</Button>
+      <Button size="xs" onClick={onCrear} disabled={!hayPendiente}
         title={hayPendiente ? "Arma una orden con todo lo que le falta por ordenar" : "No le queda nada por ordenar"}>
         Crear orden →
       </Button>
