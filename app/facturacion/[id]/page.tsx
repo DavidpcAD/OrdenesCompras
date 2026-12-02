@@ -189,7 +189,7 @@ export default function RegistrarFacturaPage() {
   // muestran en el MISMO aviso que se queda en pantalla: ninguno se arregla
   // reintentando, y cada uno dice a quién avisarle. "ficha" es una ficha maestra de
   // BC a medio llenar (PROV-000477 sin grupo registro negocio).
-  const [frenoBc, setFrenoBc] = useState<null | { error: string; problemas: string[]; tipo: "lineas" | "proveedor" | "no-lanzado" | "dimensiones" | "config" | "ficha" | "fecha" | "precio" | "tarjeta" }>(null);
+  const [frenoBc, setFrenoBc] = useState<null | { error: string; problemas: string[]; tipo: "lineas" | "proveedor" | "no-lanzado" | "dimensiones" | "config" | "ficha" | "fecha" | "precio" | "tarjeta" | "bloqueado" }>(null);
   // Sonda al ABRIR: ¿está el pedido en BC? Si BC contesta que no lo tiene, registrar
   // va a fallar seguro — y es mejor decirlo antes de que Bodega cuente el camión
   // entero. "BC no contesta" NO cuenta como ausencia (eso se arregla solo), por eso
@@ -595,7 +595,7 @@ export default function RegistrarFacturaPage() {
         if (d.recepcionId) recepcionYa = String(d.recepcionId);
         errorLocal = String(d.errorLocal ?? "");
       }
-      else if (d?.frenoLineas || d?.frenoEncabezado || d?.frenoDimensiones || d?.frenoConfigBc || d?.frenoFichaBc || d?.frenoFechaBc || d?.frenoPrecio || d?.frenoTarjeta) {
+      else if (d?.frenoLineas || d?.frenoEncabezado || d?.frenoDimensiones || d?.frenoConfigBc || d?.frenoFichaBc || d?.frenoFechaBc || d?.frenoPrecio || d?.frenoTarjeta || d?.frenoBloqueado) {
         // El servidor comprobó contra BC que esto NO se puede registrar: las líneas
         // no están en el pedido / no queda saldo, el pedido de allá es de OTRO
         // proveedor, o todavía no está lanzado en BC. Ninguno se concilia ni se
@@ -603,7 +603,7 @@ export default function RegistrarFacturaPage() {
         // exactamente el error que se perdía en un toast de 3 segundos.
         setFrenoBc({
           error: String(d.error ?? ""), problemas: (d.problemas ?? []) as string[],
-          tipo: d?.frenoTarjeta ? "tarjeta" : d?.frenoPrecio ? "precio" : d?.frenoFechaBc ? "fecha" : d?.frenoFichaBc ? "ficha" : d?.frenoConfigBc ? "config" : d?.frenoDimensiones ? "dimensiones" : d?.frenoNoLanzado ? "no-lanzado" : d?.frenoProveedor ? "proveedor" : "lineas",
+          tipo: d?.frenoBloqueado ? "bloqueado" : d?.frenoTarjeta ? "tarjeta" : d?.frenoPrecio ? "precio" : d?.frenoFechaBc ? "fecha" : d?.frenoFichaBc ? "ficha" : d?.frenoConfigBc ? "config" : d?.frenoDimensiones ? "dimensiones" : d?.frenoNoLanzado ? "no-lanzado" : d?.frenoProveedor ? "proveedor" : "lineas",
         });
         setGuardando(false);
         return;
@@ -783,12 +783,12 @@ export default function RegistrarFacturaPage() {
             errorLocal = String(d.errorLocal ?? "");
             receiptNo = String(d.receiptNo ?? "");
           }
-          else if ((d as any)?.frenoLineas || (d as any)?.frenoEncabezado || (d as any)?.frenoDimensiones || (d as any)?.frenoConfigBc || (d as any)?.frenoFichaBc || (d as any)?.frenoPrecio) {
+          else if ((d as any)?.frenoLineas || (d as any)?.frenoEncabezado || (d as any)?.frenoDimensiones || (d as any)?.frenoConfigBc || (d as any)?.frenoFichaBc || (d as any)?.frenoPrecio || (d as any)?.frenoBloqueado) {
             // Mismo tratamiento que al registrar: esto no se reintenta, se corrige.
             // Va al aviso que se queda en pantalla y no se guarda nada.
             setFrenoBc({
               error: String((d as any).error ?? ""), problemas: ((d as any).problemas ?? []) as string[],
-              tipo: (d as any).frenoPrecio ? "precio" : (d as any).frenoFichaBc ? "ficha" : (d as any).frenoConfigBc ? "config" : (d as any).frenoDimensiones ? "dimensiones" : (d as any).frenoNoLanzado ? "no-lanzado" : (d as any).frenoProveedor ? "proveedor" : "lineas",
+              tipo: (d as any).frenoBloqueado ? "bloqueado" : (d as any).frenoPrecio ? "precio" : (d as any).frenoFichaBc ? "ficha" : (d as any).frenoConfigBc ? "config" : (d as any).frenoDimensiones ? "dimensiones" : (d as any).frenoNoLanzado ? "no-lanzado" : (d as any).frenoProveedor ? "proveedor" : "lineas",
             });
             setGuardando(false);
             return;
@@ -904,6 +904,8 @@ export default function RegistrarFacturaPage() {
                   ? <>Business Central tiene cerrado el periodo de esa fecha</>
                   : frenoBc.tipo === "precio"
                   ? <>NO se registró: en Business Central el pedido {orden.bcNumber} no tiene los montos de la orden</>
+                  : frenoBc.tipo === "bloqueado"
+                  ? <>NO se registró: un artículo del pedido {orden.bcNumber} está bloqueado en Business Central</>
                   : <>NO se registró: Business Central no tiene estas líneas en el pedido {orden.bcNumber}</>}
               </div>
               <div className="ds-callout__body">
@@ -914,6 +916,12 @@ export default function RegistrarFacturaPage() {
                     y eso después solo se deshace con una nota de crédito. Avisale a Proveeduría: hay que ver
                     si al pedido le cambiaron el proveedor en BC o si la orden quedó apuntando al pedido
                     equivocado. Nada se guardó.
+                  </>
+                ) : frenoBc.tipo === "bloqueado" ? (
+                  <>
+                    {/* El "NO se registró:" ya lo dice el título. */}
+                    <div style={{ margin: "6px 0 8px", whiteSpace: "pre-line" }}>{frenoBc.error.replace(/^NO se (registró|recibió|facturó):\s*/, "")}</div>
+                    No es un error tuyo ni de la factura. Nada se guardó.
                   </>
                 ) : frenoBc.tipo === "tarjeta" ? (
                   <>
