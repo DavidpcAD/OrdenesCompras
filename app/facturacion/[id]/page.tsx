@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Card, Checkbox, EmptyState, Field, Input, Modal, Persona, Select, Skeleton, Textarea, useToast } from "@/components/ui";
 import { IconChevronDown, IconWarning } from "@/components/icons";
 import { DateField } from "@/components/date-field";
-import { DestinoOrden } from "@/components/destino-linea";
+import { DestinoLinea, DestinoOrden } from "@/components/destino-linea";
 import { useStore } from "@/lib/store";
 import { useOrden } from "@/lib/use-orden";
 import { useVolver } from "@/lib/use-volver";
@@ -1118,7 +1118,7 @@ export default function RegistrarFacturaPage() {
             <table className="ds-table">
               <thead>
                 <tr>
-                  <th style={{ width: 32 }}></th><th>Artículo</th><th className="hide-mobile">Almacén</th>
+                  <th style={{ width: 32 }}></th><th>Artículo</th><th className="hide-mobile">Destino</th>
                   <th className="ds-num hide-mobile">Ordenado</th><th className="ds-num hide-mobile">Ya recib.</th>
                   <th className="ds-num">Pend.</th><th className="ds-num">A recibir</th>
                   <th className="ds-num hide-mobile">Precio</th>
@@ -1138,7 +1138,13 @@ export default function RegistrarFacturaPage() {
                           <div style={{ minWidth: 0 }}>
                             {l.descripcion}
                             <div className="ds-body-sm ds-muted">
-                              {[codigoDeItem(l.articuloId ?? ""), l.pedidoNumero, l.proyecto && `Proy. ${l.proyecto}`, l.taskNo && `Tarea ${l.taskNo}`, l.descuentoPct ? `−${l.descuentoPct}%` : null].filter(Boolean).join(" · ")}
+                              {[codigoDeItem(l.articuloId ?? ""), l.pedidoNumero, l.descuentoPct ? `−${l.descuentoPct}%` : null].filter(Boolean).join(" · ")}
+                            </div>
+                            {/* En móvil la columna Destino se oculta: se repite acá en
+                                una línea, igual que en el detalle de la orden. */}
+                            <div className="ds-body-sm ds-muted only-mobile-cols">
+                              <DestinoLinea inline almacen={l.almacen} obra={l.proyecto} obraInformativa={l.obraSolicitud} tarea={l.taskNo}
+                                maquina={l.maquinaNo} maquinaNombre={l.maquinaNombre} avisarSinTarea={false} />
                             </div>
                           </div>
                           {!marcadas[l.id] && (
@@ -1150,7 +1156,13 @@ export default function RegistrarFacturaPage() {
                         </div>
                         {marcadas[l.id] && <div style={{ marginTop: 8 }}>{ncMark(l)}</div>}
                       </td>
-                      <td className="ds-muted hide-mobile">{l.almacen}</td>
+                      {/* Destino completo de la línea, no solo el almacén: en una compra
+                          de maquinaria Contabilidad tiene que ver obra, tarea y N.º de
+                          máquina antes de registrar (es lo que BC lleva en la línea). */}
+                      <td className="hide-mobile">
+                        <DestinoLinea almacen={l.almacen} obra={l.proyecto} obraInformativa={l.obraSolicitud} tarea={l.taskNo}
+                          maquina={l.maquinaNo} maquinaNombre={l.maquinaNombre} avisarSinTarea={false} />
+                      </td>
                       <td className="ds-num hide-mobile">{num.format(l.cantidad)} {l.unidad}</td>
                       <td className="ds-num hide-mobile">{num.format(l.cantidadRecibida)}</td>
                       <td className="ds-num">{pend > 0 ? <span className="ds-pending-text">{num.format(pend)}</span> : "0"}</td>
