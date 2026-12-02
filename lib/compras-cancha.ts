@@ -82,7 +82,7 @@ export function loQueEstaEnTuCancha(ordenes: Orden[], pedidos: Pedido[], moneda:
       clave: "sin-mandar", etiqueta: "Aprobadas sin mandarle al proveedor",
       detalle: "Están lanzadas en BC y el proveedor no se ha enterado",
       cuenta: sinMandar.length, monto: suma(sinMandar), color: "var(--ds-color-yellow)",
-      vista: "ordenes", filtro: "sin_enviar", deQuien: "vos",
+      vista: "ordenes", filtro: "lanzado", deQuien: "vos",
     },
     {
       clave: "espera", etiqueta: "Esperando la corrección del ingeniero",
