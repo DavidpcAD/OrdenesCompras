@@ -1,6 +1,7 @@
 // Cliente del front-end para las API routes (modo API).
 import type { EnvioARevision, FacturadaDesdeRevision, Orden, Pedido, Recepcion, NotaCreditoLinea } from "./types.ts";
 import { LOTE_DEFECTO } from "./lotes.ts";
+import type { ReposicionPrecioBc } from "./corregir-precio.ts";
 
 export const USE_API = process.env.NEXT_PUBLIC_USE_API === "1";
 
@@ -141,6 +142,12 @@ export const api = {
     ok: true; relanzada: boolean; pendienteAprobacion: boolean; aviso?: string; avisos: string[]; cambiadas: number;
   }> =>
     fetch(`/api/ordenes/${id}/corregir-precio`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(jsonOrThrow),
+  // ¿El pedido de BC tiene precios que no son los de la orden? (solo lectura)
+  reposicionPrecio: (id: string): Promise<ReposicionPrecioBc> =>
+    fetch(`/api/ordenes/${id}/corregir-precio`, { cache: "no-store" }).then(jsonOrThrow),
+  // Reponer en BC el precio de la orden (la orden no cambia).
+  reponerPrecioBc: (id: string, body: unknown): Promise<{ ok: true; repuestas: number; relanzada: boolean; aviso?: string; omitidas: { descripcion: string; porque: string }[] }> =>
+    fetch(`/api/ordenes/${id}/corregir-precio`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(body as object), modo: "reponer" }) }).then(jsonOrThrow),
 
   // Devolver al ingeniero LÍNEAS que ya están dentro de una orden Abierta/Rechazada:
   // salen de la orden (el saldo vuelve a la solicitud) y quedan marcadas devueltas.

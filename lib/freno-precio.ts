@@ -264,6 +264,7 @@ export async function frenarPorPrecio(opts: {
     + `\n\nSon ${money(importeEnJuego, orden.currencyCode)} que no cuadran contra la orden. `
     + `La app no le manda precios a BC al registrar: BC factura con lo que tenga la línea del pedido ${orderNo}, `
     + `así que registrarlo así deja esa plata en la cuenta por pagar del proveedor. `
-    + `Corregilo en Business Central (o la orden acá, con Proveeduría) y volvé a intentar.`;
+    + `Si el precio bueno es el de la orden, Proveeduría lo repone en BC con «Reponer precio en BC», en la orden; `
+    + `si el bueno es el de BC, corrige la orden. Después volvé a intentar.`;
   return { ok: false, error, frenoPrecio: true, problemas, diferencias: difs, importeEnJuego };
 }

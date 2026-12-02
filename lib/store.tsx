@@ -190,6 +190,11 @@ interface StoreShape {
   corregirPrecio: (idOrden: string, lineas: { ordenLineaId: string; precio: number }[], motivo: string) => Promise<{
     relanzada: boolean; pendienteAprobacion: boolean; aviso?: string; avisos: string[];
   }>;
+  // El caso contrario: la orden está bien y el pedido de BC cambió solo. Pone allá el
+  // precio de la orden; acá no cambia nada. `relanzada` = estaba lanzada y volvió a estarlo.
+  reponerPrecioBc: (idOrden: string) => Promise<{
+    repuestas: number; relanzada: boolean; aviso?: string; omitidas: { descripcion: string; porque: string }[];
+  }>;
   exonerarIvaEnBc: (idOrden: string) => Promise<{
     grupo: string; cambiadas: string[]; ivaAntes: number; ivaDespues: number;
     moneda: string; alineadas: number; aviso?: string;
@@ -1369,6 +1374,13 @@ export function StoreProvider({ children, useApi }: { children: React.ReactNode;
       return { relanzada, pendienteAprobacion: !relanzada, avisos: [] };
     };
 
+    const reponerPrecioBc: StoreShape["reponerPrecioBc"] = async (idOrden) => {
+      if (!USE_API) throw new Error("Sin Business Central no hay precio que reponer (la app está en modo de prueba).");
+      const r = await api.reponerPrecioBc(idOrden, { usuario: persona, rol: rolActual });
+      await refreshFromApi();
+      return { repuestas: Number(r?.repuestas ?? 0), relanzada: !!r?.relanzada, aviso: r?.aviso, omitidas: Array.isArray(r?.omitidas) ? r.omitidas : [] };
+    };
+
     const exonerarIvaEnBc: StoreShape["exonerarIvaEnBc"] = async (idOrden) => {
       if (!USE_API) throw new Error("Sin Business Central no hay pedido al que quitarle el IVA (la app está en modo de prueba).");
       const r = await api.exonerarIvaEnBc(idOrden, { accion: "exonerar", usuario: persona, rol: rolActual });
@@ -1503,7 +1515,7 @@ export function StoreProvider({ children, useApi }: { children: React.ReactNode;
       maquinas: seed.maquinas, almacenes: seed.almacenes,
       pedidos: data.pedidos, ordenes: data.ordenes, recepciones: data.recepciones, movimientos: data.movimientos,
       addPedido, editPedido, setPedidoEstado, deletePedido,
-      createOrden, updateOrden, setOrdenEstado, corregirBcNumber, marcarEnviadaProveedor, cerrarOrden, descartarOrden, retomarOrden, nuevaOrdenConPendiente, registrarRecepcion, guardarFotosRecepcion, facturarRecepcion, juntarRecepciones, recepcionNoLlego, devolverPedido, cerrarSolicitud, reabrirSolicitud, devolverLineasOrden, alinearIvaConBc, exonerarIvaEnBc, corregirPrecio, devolverOrden, reset,
+      createOrden, updateOrden, setOrdenEstado, corregirBcNumber, marcarEnviadaProveedor, cerrarOrden, descartarOrden, retomarOrden, nuevaOrdenConPendiente, registrarRecepcion, guardarFotosRecepcion, facturarRecepcion, juntarRecepciones, recepcionNoLlego, devolverPedido, cerrarSolicitud, reabrirSolicitud, devolverLineasOrden, alinearIvaConBc, exonerarIvaEnBc, corregirPrecio, reponerPrecioBc, devolverOrden, reset,
       notasCredito, marcarNotasCredito, cargarNotasCredito, resolverNotaCredito,
       notificaciones: data.notificaciones, marcarNotifsLeidas, marcarNotifLeida,
       borrador, setBorrador,

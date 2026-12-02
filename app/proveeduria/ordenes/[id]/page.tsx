@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Button, Checkbox, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea, useToast } from "@/components/ui";
 import { IconWarning } from "@/components/icons";
 import { OrdenDetalle } from "@/components/orden-detalle";
 import { ConfirmarProveedor } from "@/components/confirmar-proveedor";
-import { CorregirPrecioDialogo, type ResultadoCorreccion } from "@/components/corregir-precio-dialogo";
-import { puedeCorregirPrecio } from "@/lib/corregir-precio";
+import { CorregirPrecioDialogo, type ResultadoCorreccion, type ResultadoReposicion } from "@/components/corregir-precio-dialogo";
+import { errorReposicion, puedeCorregirPrecio, type ReposicionPrecioBc } from "@/lib/corregir-precio";
+import { api } from "@/lib/api";
 import { avisoAntesDeEnviar, correccionYaAprobada } from "@/lib/aprobacion-automatica";
 import { useStore } from "@/lib/store";
 import { useOrden } from "@/lib/use-orden";
@@ -17,13 +18,18 @@ export default function ProvOrdenDetallePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const toast = useToast();
-  const { pedidos, proveedores, recepciones, setOrdenEstado, corregirBcNumber, cerrarOrden, cerrarSolicitud, descartarOrden, devolverLineasOrden, alinearIvaConBc, exonerarIvaEnBc, nuevaOrdenConPendiente, cargando } = useStore();
+  const { pedidos, proveedores, recepciones, setOrdenEstado, corregirBcNumber, cerrarOrden, cerrarSolicitud, descartarOrden, devolverLineasOrden, alinearIvaConBc, exonerarIvaEnBc, nuevaOrdenConPendiente, cargando, modoApi } = useStore();
   const [procesando, setProcesando] = useState(false);
   // Quitarle el IVA al pedido EN BC: escribe allá, así que se confirma antes.
   const [exonerando, setExonerando] = useState(false);
   // Corregir el precio de algo ya recibido: Editar no sirve con recepciones (borra y
   // reinserta las líneas), así que va por su propio camino. Ver lib/corregir-precio.ts.
-  const [corrigiendoPrecio, setCorrigiendoPrecio] = useState(false);
+  const [corrigiendoPrecio, setCorrigiendoPrecio] = useState<false | "corregir" | "reponer">(false);
+  // ¿El pedido de BC tiene precios que no son los de la orden? Se le pregunta a BC al
+  // abrir (y después de cada cambio allá). Pasó en decenas de pedidos cuando las líneas
+  // se movieron a ALM-FAB: BC les puso el último costo del artículo y el freno de
+  // precio paraba a Bodega en cada factura. null = no se sabe (BC no contestó).
+  const [reposicion, setReposicion] = useState<ReposicionPrecioBc | null>(null);
   // Sube cada vez que se cambió algo en BC, para que el detalle vuelva a leer de allá
   // los totales. Sin esto quedaban clavados en lo que se leyó al abrir la orden, y el
   // IVA recién quitado seguía apareciendo en pantalla hasta recargar (CP-005254).
@@ -67,6 +73,16 @@ export default function ProvOrdenDetallePage() {
   // La orden se pide SOLA si la carga grande todavía no llegó: abrir una orden no
   // espera a que bajen las otras 449 (ver lib/use-orden.ts).
   const orden = useOrden(id);
+  const puedeReponerBc = !!orden && errorReposicion(orden) === null;
+  useEffect(() => {
+    if (!modoApi || !orden || !puedeReponerBc) { setReposicion(null); return; }
+    let vivo = true;
+    api.reposicionPrecio(orden.id)
+      .then((r) => { if (vivo) setReposicion(r?.leido ? r : null); })
+      .catch(() => { if (vivo) setReposicion(null); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modoApi, orden?.id, orden?.estado, orden?.bcNumber, puedeReponerBc, refrescoBc]);
   if (!orden) {
     // Durante la carga inicial (SQL/BC) el store aún está vacío: mostrar skeleton
     // en vez de parpadear "no encontrada".
@@ -123,6 +139,20 @@ export default function ProvOrdenDetallePage() {
   const tieneRecepciones = recepciones.some((r) => r.ordenId === orden.id)
     || orden.lineas.some((l) => (l.cantidadRecibida ?? 0) > 0 || (l.cantidadFacturada ?? 0) > 0);
   const corregiblePrecio = puedeCorregirPrecio(orden, tieneRecepciones);
+  // Si el que cambió es BC, «Reponer precio en BC» aparece aparte, con o sin
+  // recepciones: es otra tarea que «Corregir precio» (ahí la orden no cambia).
+  const hayQueReponer = (reposicion?.reponer.length ?? 0) > 0;
+  function precioRepuesto(r: ResultadoReposicion) {
+    setCorrigiendoPrecio(false);
+    setRefrescoBc((n) => n + 1);
+    const lineas = r.repuestas === 1 ? "1 línea" : `${r.repuestas} líneas`;
+    const listo = r.relanzada
+      ? `${numeroOrden(orden!)}: precio de la orden repuesto en BC (${lineas}) y el pedido ${orden!.bcNumber} se volvió a lanzar. Ya se puede registrar la factura.`
+      : `${numeroOrden(orden!)}: precio de la orden repuesto en BC (${lineas}).`;
+    const extra = [r.aviso, r.omitidas.length ? `No se tocó: ${r.omitidas.map((x) => `«${x.descripcion}», ${x.porque}`).join("; ")}.` : ""].filter(Boolean).join(" ");
+    if (extra) { setAvisoBc(`${listo} ${extra}`); toast(listo, "info"); }
+    else { setAvisoBc(null); toast(listo, "success"); }
+  }
   function precioCorregido(r: ResultadoCorreccion) {
     setCorrigiendoPrecio(false);
     setRefrescoBc((n) => n + 1);
@@ -404,10 +434,19 @@ export default function ProvOrdenDetallePage() {
           pedido lanzado allá no se puede corregir ni re-sincronizar. Si BC no pudo,
           el toast lo dice y el aviso amarillo del detalle queda visible. */}
       {/* Corregir el precio con material ya recibido: en su lugar, en BC y acá. */}
+      {/* BC cambió el precio solo (p. ej. al mover las líneas a ALM-FAB): se repone
+          allá el de la orden, que es el que ya se aprobó. La orden no cambia. */}
+      {hayQueReponer && (
+        <Button variant="outline" disabled={procesando}
+          title={`En Business Central el pedido ${orden.bcNumber} tiene otro precio que la orden: pone allá el precio de la orden, que es el que ya se aprobó.`}
+          onClick={() => setCorrigiendoPrecio("reponer")}>
+          Reponer precio en BC
+        </Button>
+      )}
       {corregiblePrecio && (
         <Button variant="outline" disabled={procesando}
           title="El material ya se recibió: cambia el precio de lo que todavía no está facturado, en Business Central y acá, sin tocar las recepciones."
-          onClick={() => setCorrigiendoPrecio(true)}>
+          onClick={() => setCorrigiendoPrecio("corregir")}>
           Corregir precio
         </Button>
       )}
@@ -556,7 +595,8 @@ export default function ProvOrdenDetallePage() {
       )}
 
       {corrigiendoPrecio && (
-        <CorregirPrecioDialogo orden={orden} onClose={() => setCorrigiendoPrecio(false)} onHecho={precioCorregido} />
+        <CorregirPrecioDialogo orden={orden} onClose={() => setCorrigiendoPrecio(false)} onHecho={precioCorregido}
+          reposicion={reposicion} soloReponer={corrigiendoPrecio === "reponer"} onRepuesto={precioRepuesto} />
       )}
 
       {renumerando && (

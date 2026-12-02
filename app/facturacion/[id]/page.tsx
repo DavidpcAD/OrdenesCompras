@@ -961,8 +961,9 @@ export default function RegistrarFacturaPage() {
                     </ul>
                     Al registrar, la app le manda a BC el artículo y la cantidad: el <span className="ds-strong">precio y el
                     IVA los pone la línea del pedido en BC</span>. Si no son los de la orden, la factura de compra queda
-                    por un monto que acá nadie dijo y eso después solo se arregla con una nota de crédito. Corregilo en
-                    Business Central —o la orden acá, con Proveeduría— y volvé a intentar. Nada se guardó.
+                    por un monto que acá nadie dijo y eso después solo se arregla con una nota de crédito. Avisale a
+                    Proveeduría: si el precio bueno es el de la orden, lo repone en BC con <span className="ds-strong">«Reponer
+                    precio en BC»</span>, en la orden; si el bueno es el de BC, corrige la orden. Después volvé a intentar. Nada se guardó.
                   </>
                 ) : frenoBc.tipo === "no-lanzado" ? (
                   <>
