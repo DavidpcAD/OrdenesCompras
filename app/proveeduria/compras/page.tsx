@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
-import { Button, Skeleton } from "@/components/ui";
+import { Skeleton } from "@/components/ui";
 import { ComprasResumen } from "@/components/compras-resumen";
 
 // LAS OTRAS TRES PESTAÑAS SE CARGAN AL TOCARLAS.
@@ -19,7 +19,7 @@ const cargando = () => <Skeleton style={{ display: "block", width: "100%", heigh
 const ComprasSolicitudes = dynamic(() => import("@/components/compras-solicitudes").then((m) => m.ComprasSolicitudes), { loading: cargando });
 const ComprasOrdenes = dynamic(() => import("@/components/compras-ordenes").then((m) => m.ComprasOrdenes), { loading: cargando });
 const ComprasProveedores = dynamic(() => import("@/components/compras-proveedores").then((m) => m.ComprasProveedores), { loading: cargando });
-import { IconReceipt, IconList, IconPlus } from "@/components/icons";
+import { IconReceipt, IconList } from "@/components/icons";
 import { useStore } from "@/lib/store";
 import { resumenPorProveedor } from "@/lib/compras-proveedores";
 import { todayISO } from "@/lib/helpers";
@@ -91,17 +91,16 @@ function Compras() {
   const nSolicitudes = pedidos.filter((p) => p.estado !== "borrador" && p.estado !== "devuelto" && p.estado !== "cerrado").length;
 
   return (
-    <main className="page page--wide page--densa">
+    <main className="page page--wide">
       <div className="page__head">
         <div className="page__title">
-          <h1 className="ds-subtitle-lg">Órdenes de compra</h1>
+          <h1 className="ds-heading">Órdenes de compra</h1>
           <p className="ds-muted">Lo que pidió Ingeniería, lo que se ordenó y lo que falta que llegue.</p>
         </div>
 
-        {/* "Compra directa" va acá y NO como flotante en esta pantalla (ver
-            components/shell.tsx): el borde derecho es del panel de detalle, y el
-            flotante le tapaba los botones. Uno solo, para no preguntar cuál. */}
-        <Button size="xs" onClick={() => router.push("/proveeduria/directa")}><IconPlus size={16} />Compra directa</Button>
+        {/* El botón de compra directa NO va acá: ya está el flotante de la esquina
+            (components/shell.tsx), que es el mismo destino. Dos botones para lo
+            mismo en la misma pantalla es una pregunta, no una comodidad. */}
       </div>
 
       {/* Pegajosas: al bajar por 400 órdenes, cambiar de vista no debería costar volver

@@ -9,10 +9,7 @@ import { haptic } from "@/lib/haptic";
 // Variantes del Adelante DS: green (primaria) · red (destructiva) · white/black ·
 // ghost (blanco secundario) · outline (baja énfasis) · yellow. gray = deshabilitado.
 type BtnVariant = "green" | "red" | "white" | "black" | "yellow" | "ghost" | "outline" | "gray";
-// `xs` (36 px): el botón de BARRA DE HERRAMIENTAS de las pantallas densas (Compras):
-// buscador, Columnas, Exportar, el pie del panel lateral. No es el botón de acción
-// de una pantalla, que sigue siendo `md`.
-type BtnSize = "xs" | "sm" | "md" | "lg";
+type BtnSize = "sm" | "md" | "lg";
 
 export function Button({
   variant = "green", size = "md", block, icon, loading, className = "", children, ...rest
@@ -363,31 +360,6 @@ export function FiltroChip({
       {/* El rótulo va en su propio span y no suelto: suelto queda como texto anónimo
           y el lector de pantalla lee "3Todas" de corrido. */}
       <span>{label}</span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------- FiltroPastilla
-// El filtro de las pantallas densas (Solicitudes y Órdenes de Compras): una pastilla
-// de 32 px con el rótulo y su conteo a la derecha. Es el `FiltroChip` cuando hay que
-// ganar alto: cinco o seis en una sola línea, sin sombra ni tarjeta. `punto` marca
-// las que piden atención (Urgentes) o las que esperan a otra persona. `suave` es el
-// segundo renglón: sin caja, para lo que se consulta de vez en cuando.
-export function FiltroPastilla({ label, value, active, onClick, punto, suave, title }: {
-  label: string;
-  value?: React.ReactNode;
-  active?: boolean;
-  onClick: () => void;
-  punto?: string;
-  suave?: boolean;
-  title?: string;
-}) {
-  return (
-    <button type="button" className={["pastilla", suave ? "pastilla--suave" : "", active ? "is-active" : ""].filter(Boolean).join(" ")}
-      onClick={onClick} aria-pressed={!!active} title={title}>
-      {punto && <span className="ds-punto pastilla__punto" style={{ background: punto }} aria-hidden />}
-      <span>{label}</span>
-      {value !== undefined && <span className="pastilla__n">{value}</span>}
     </button>
   );
 }
