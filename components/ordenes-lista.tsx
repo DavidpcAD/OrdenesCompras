@@ -197,6 +197,20 @@ export function OrdenesLista({
     // ("… REPRESENTACIONES INTERNACIONALES, S.A.") bajaba a cuatro y cada fila quedaba
     // de otro alto. El nombre completo va en el title.
     { id: "prov", header: "Proveedor", accessorFn: (o) => proveedorLabel(o, proveedores), meta: { label: "Proveedor" }, cell: (c) => <span className="ds-clamp-2 ds-celda-nombre" title={c.getValue()}>{c.getValue()}</span> },
+    // ¿Ya salió hacia el proveedor? Se filtra por "Sin enviar" para quedarse con
+    // justo lo que falta mandar.
+    // Va pegada a Proveedor (N.º → a quién → ¿ya salió?): al final de la tabla quedaba
+    // fuera de la pantalla y Proveeduría creía que no existía (3 dic).
+    // `enableHiding: false`: es la columna de TRABAJO de Proveeduría (bajar el PDF y
+    // marcar que ya salió). No se puede esconder —ni desde "Columnas", ni heredada de
+    // una Vista vieja, ni por el estado guardado en el navegador—. Angie la perdió una
+    // vez sin darse cuenta y no había forma obvia de traerla de vuelta; el DataTable
+    // trata esta marca como columna fija-visible.
+    ...(conEnvioProveedor ? [{
+      id: "envio", header: "Al proveedor", meta: { label: "Al proveedor" }, enableSorting: false, enableHiding: false,
+      accessorFn: (o: Orden) => (!vaAlProveedor(o) ? "" : ordenEnviada(o) ? "Enviada" : "Sin enviar"),
+      cell: (c: any) => <CeldaEnvio orden={c.row.original} />,
+    }] : []),
     {
       id: "solic", header: "Solicitudes", accessorFn: (o) => (ordenEsDirecta(o) ? "Directa" : ordenPedidos(o).join(" ")), meta: { label: "Solicitudes" },
       cell: (c) => {
@@ -295,18 +309,6 @@ export function OrdenesLista({
         );
       },
     },
-    // ¿Ya salió hacia el proveedor? Se filtra por "Sin enviar" para quedarse con
-    // justo lo que falta mandar.
-    // `enableHiding: false`: es la columna de TRABAJO de Proveeduría (bajar el PDF y
-    // marcar que ya salió). No se puede esconder —ni desde "Columnas", ni heredada de
-    // una Vista vieja, ni por el estado guardado en el navegador—. Angie la perdió una
-    // vez sin darse cuenta y no había forma obvia de traerla de vuelta; el DataTable
-    // trata esta marca como columna fija-visible.
-    ...(conEnvioProveedor ? [{
-      id: "envio", header: "Al proveedor", meta: { label: "Al proveedor" }, enableSorting: false, enableHiding: false,
-      accessorFn: (o: Orden) => (!vaAlProveedor(o) ? "" : ordenEnviada(o) ? "Enviada" : "Sin enviar"),
-      cell: (c: any) => <CeldaEnvio orden={c.row.original} />,
-    }] : []),
     // Quién hizo el REGISTRO de la(s) recepción(es)/factura(s) — el nombre de Bodega o
     // Contabilidad que la recibió. Distinto de "Creada por" (quien armó la OC). Si se
     // recibió por partes, salen todas las personas. Vacío = todavía por recibir.
