@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { bcRecibir, reponerLanzamientoTrasFallo, type EstadoBcPedido, diagnosticarFalloBc, verificarLineasPosteables, frenoRegistroActivo, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc } from "@/lib/bc";
+import { bcRecibir, reponerLanzamientoTrasFallo, type EstadoBcPedido, diagnosticarFalloBc, verificarLineasPosteables, frenoRegistroActivo, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc, itemsBloqueadosDeLineas } from "@/lib/bc";
 import { frenarPorEncabezado } from "@/lib/freno-encabezado";
 import { frenarPorPrecio } from "@/lib/freno-precio";
+import { articuloBloqueadoEnBc, explicarArticuloBloqueado, lineasParaFrenoBloqueo } from "@/lib/freno-bloqueado";
 import { actor, exigirSesion } from "@/lib/actor";
 import type { Role } from "@/lib/types";
 import { guardarRecepcionTrasBc } from "@/lib/guardado-tras-bc";
@@ -74,6 +75,17 @@ export async function POST(req: Request) {
       accion: "recibir", bcYaLeido: freno.bc,
     }).catch(() => null);   // el freno nunca puede tumbar un registro por su cuenta
     if (frenoMonto) return NextResponse.json(frenoMonto, { status: 409 });
+    // FRENO 4 — ARTÍCULO BLOQUEADO en BC. El catálogo y Enviar a aprobación ya los
+    // frenan, pero un artículo bloqueado DESPUÉS de lanzado el pedido llegaba hasta acá
+    // y BC contestaba con el JSON crudo. Una lectura chica; si BC no
+    // contesta devuelve vacío y sigue. Ver lib/freno-bloqueado.ts.
+    const bloqueados = await itemsBloqueadosDeLineas(lineasParaFrenoBloqueo(lineas));
+    if (bloqueados.length) {
+      return NextResponse.json({
+        ok: false, error: `NO se recibió: ${explicarArticuloBloqueado(bloqueados, String(orderNo ?? ""))}`,
+        frenoBloqueado: true, bloqueados,
+      }, { status: 409 });
+    }
     // Quién recibe, de la cookie firmada (ver lib/actor.ts): queda sellado en el
     // pedido de BC y firma el movimiento de la obra si la factura se registra después.
     quien = await actor(cuerpo);
@@ -125,6 +137,15 @@ export async function POST(req: Request) {
       return NextResponse.json({
         ok: false, error: `NO se recibió: ${explicarFaltaConfigContable(cfg, String(orderNo ?? ""))}${avisoVuelta}`,
         frenoConfigBc: true, configFaltante: cfg,
+      }, { status: 409 });
+    }
+    // ARTÍCULO BLOQUEADO que el freno no vio (BC no contestó la lectura, o lo
+    // bloquearon en el medio): se cuenta qué es en vez del JSON crudo.
+    const bloqueado = articuloBloqueadoEnBc(error);
+    if (bloqueado) {
+      return NextResponse.json({
+        ok: false, error: `NO se recibió: ${explicarArticuloBloqueado([bloqueado], String(orderNo ?? ""))}${avisoVuelta}`,
+        frenoBloqueado: true, bloqueados: [bloqueado],
       }, { status: 409 });
     }
     // Y una FICHA maestra de BC a medio llenar: mismo desenlace, pero lo completa
