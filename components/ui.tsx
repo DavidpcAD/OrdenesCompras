@@ -236,15 +236,20 @@ export const Textarea = ({ className = "", ...p }: React.TextareaHTMLAttributes<
 // Casilla del DS (.ds-cbx) + etiqueta, envueltas en un <label> accesible.
 // Unifica el patrón repetido `<label><input className="ds-cbx"/> …</label>`.
 export function Checkbox({
-  checked, onChange, label, disabled, className = "", ...rest
+  checked, onChange, label, disabled, fija, className = "", ...rest
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "onChange"> & {
   checked?: boolean;
   onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   label?: React.ReactNode;
   disabled?: boolean;
+  // `fija`: no se puede cambiar, pero su valor SÍ cuenta y se tiene que leer como tal.
+  // Un `disabled` normal se apaga a gris y una casilla marcada termina pareciendo
+  // desmarcada (Angie creyó que "Al proveedor" estaba escondida). Va sin desvanecer.
+  fija?: boolean;
   className?: string;
 }) {
-  const cls = ["ds-cbx-field", disabled ? "ds-cbx-field--disabled" : "", className].filter(Boolean).join(" ");
+  disabled = disabled || fija;
+  const cls = ["ds-cbx-field", fija ? "ds-cbx-field--fija" : disabled ? "ds-cbx-field--disabled" : "", className].filter(Boolean).join(" ");
   return (
     <label className={cls}>
       <input type="checkbox" className="ds-cbx" checked={checked} disabled={disabled} onChange={onChange} {...rest} />
