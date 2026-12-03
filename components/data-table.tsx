@@ -632,9 +632,10 @@ export function DataTable<T>({
               const fija = fijasVisibles.has(cid);
               return (
                 <div key={cid} className="row row--between gap-2" style={{ alignItems: "center", padding: "5px 8px", borderRadius: 8 }}>
-                  <Checkbox className="ds-body-sm" checked={col.getIsVisible()} disabled={fija}
-                    onChange={col.getToggleVisibilityHandler()} label={labelDe(cid)}
-                    title={fija ? "Esta columna no se puede esconder." : undefined} />
+                  <Checkbox className="ds-body-sm" checked={col.getIsVisible()} fija={fija}
+                    onChange={col.getToggleVisibilityHandler()}
+                    label={fija ? <>{labelDe(cid)} <span className="ds-muted">· siempre visible</span></> : labelDe(cid)}
+                    title={fija ? "Esta columna siempre se muestra. Si no la ves, corré la tabla a la derecha o subila con ↑." : undefined} />
                   <span className="row gap-1">
                     <button type="button" className="icon-btn" title="Subir" aria-label="Subir columna" onClick={() => moveCol(cid, -1)}>↑</button>
                     <button type="button" className="icon-btn" title="Bajar" aria-label="Bajar columna" onClick={() => moveCol(cid, 1)}>↓</button>

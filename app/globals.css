@@ -773,6 +773,9 @@ td.ds-col-fija {
 .ds-cbx-field { display: inline-flex; align-items: center; gap: var(--ds-space-2); cursor: pointer; }
 .ds-cbx-field--disabled { cursor: not-allowed; opacity: .6; }
 .ds-cbx:disabled { opacity: .45; cursor: not-allowed; }
+/* Fija (Checkbox `fija`): no se cambia, pero se lee tal cual está — sin el gris del disabled. */
+.ds-cbx-field--fija { cursor: default; }
+.ds-cbx-field--fija .ds-cbx:disabled { opacity: 1; cursor: default; }
 
 /* Filtro de fecha (rango): chips + inputs Desde/Hasta */
 /* Rejilla de 3 y no un flex que estira: con cinco atajos, el que se pasaba de
