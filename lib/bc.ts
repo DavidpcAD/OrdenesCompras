@@ -14,6 +14,10 @@ import type { FacturaBcPeriodo } from "./barrido-bc.ts";
 import { importeDelCargo, tipoDeFacturaBc, type FacturaMismoNumero } from "./cargo-recibido.ts";
 import { duenoDeLaFactura, facturaNoSirve, pruebaQueYaEntro } from "./factura-ajena.ts";
 import { CAMPOS_FICHA, fichaDeOdata, type ProveedorFicha } from "./proveedores.ts";
+import {
+  ajustesDeFacturas, DOC_FACTURA, DOC_NOTA_CREDITO,
+  type AjusteFactura, type DocumentoAjusteBc, type MovValorBc,
+} from "./ajustes-factura.ts";
 
 type TokenCache = { token: string; exp: number };
 let tokenCache: TokenCache | null = null;
@@ -5562,6 +5566,102 @@ export async function bcNotasDeFactura(numeroFactura: string): Promise<BcNotaCre
   if (!res.ok) throw new Error(`BC ${res.status} en purchaseCreditMemos: ${(await res.text()).slice(0, 250)}`);
   const filas: any[] = (await res.json())?.value ?? [];
   return filas.filter((c) => NC_REGISTRADA.has(c.status)).map(notaCredito);
+}
+
+// ── LOS AJUSTES DE UNA FACTURA (notas de crédito y facturas de cargo posteriores) ──
+// La regla y por qué están en lib/ajustes-factura.ts. Acá se lee BC en tres pasos,
+// por tandas porque el filtro va en la URL:
+//   1) los movimientos de valor de cada factura → qué recepción (ILE) es de cuál;
+//   2) los movimientos CON CARGO DE PRODUCTO sobre esas recepciones;
+//   3) los encabezados de los documentos que traen esos cargos (proveedor, moneda,
+//      total con IVA).
+// `Mov_valor` y no `ValueEntries`: esa página no trae el código del cargo.
+//
+// Si BC no contesta, se devuelve vacío: sin ajustes la factura se ve como antes, que es
+// el lado seguro (avisar de más, nunca callar una diferencia).
+const CAMPOS_MOV_VALOR = "Document_No,Document_Type,Document_Line_No,Item_Charge_No,Item_Ledger_Entry_No,Item_No,Cost_Amount_Actual,Source_No,Adjustment";
+const TANDA_AJUSTES = 15;
+
+const movValor = (e: any): MovValorBc => ({
+  documento: String(e.Document_No ?? "").trim(),
+  tipoDoc: String(e.Document_Type ?? "").trim(),
+  lineaDoc: Number(e.Document_Line_No ?? 0) || 0,
+  cargo: String(e.Item_Charge_No ?? "").trim(),
+  ile: Number(e.Item_Ledger_Entry_No ?? 0) || 0,
+  articulo: String(e.Item_No ?? "").trim(),
+  costo: Number(e.Cost_Amount_Actual ?? 0) || 0,
+  proveedor: String(e.Source_No ?? "").trim(),
+  ajusteCosto: e.Adjustment === true,
+});
+
+async function movValorPor(filtros: string[]): Promise<MovValorBc[]> {
+  const empresa = await getCompanyName();
+  const base = `${odataRoot()}/Company('${encodeURIComponent(empresa)}')/Mov_valor`;
+  const out: MovValorBc[] = [];
+  for (const f of filtros) {
+    const res = await bcFetch(`${base}?$filter=${encodeURIComponent(f)}&$select=${CAMPOS_MOV_VALOR}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`BC ${res.status} en Mov_valor: ${(await res.text()).slice(0, 250)}`);
+    for (const e of (await res.json())?.value ?? []) out.push(movValor(e));
+  }
+  return out;
+}
+
+export async function bcAjustesDeFacturas(numerosFactura: string[]): Promise<Map<string, AjusteFactura[]>> {
+  const numeros = [...new Set(numerosFactura.map((n) => (n ?? "").trim()).filter((n) => /^CFR/i.test(n)))];
+  if (!numeros.length) return new Map();
+  try {
+    // 1) De quién es cada recepción.
+    const movsFacturas = await movValorPor(trozos(numeros, TANDA_AJUSTES).map((t) =>
+      `(${t.map((n) => `Document_No eq '${odataStr(n)}'`).join(" or ")}) and Document_Type eq '${DOC_FACTURA}'`));
+    const iles = [...new Set(movsFacturas.filter((m) => !m.cargo && m.ile).map((m) => m.ile))];
+    if (!iles.length) return new Map();
+
+    // 2) Los cargos sobre esas recepciones.
+    const movsCargos = await movValorPor(trozos(iles, 20).map((t) =>
+      `(${t.map((i) => `Item_Ledger_Entry_No eq ${i}`).join(" or ")}) and Item_Charge_No ne ''`));
+    const propios = new Set(numeros);
+    const ncs = [...new Set(movsCargos.filter((m) => m.tipoDoc === DOC_NOTA_CREDITO).map((m) => m.documento))];
+    const facs = [...new Set(movsCargos.filter((m) => m.tipoDoc === DOC_FACTURA && !propios.has(m.documento)).map((m) => m.documento))];
+    if (!ncs.length && !facs.length) return new Map();
+
+    // 3) Los encabezados.
+    const cid = await getStdCompanyId();
+    const docs: DocumentoAjusteBc[] = [];
+    for (const t of trozos(ncs, TANDA_AJUSTES)) {
+      const filtro = t.map((n) => `number eq '${odataStr(n)}'`).join(" or ");
+      const res = await bcFetch(`${stdRoot()}/companies(${cid})/purchaseCreditMemos?$filter=${encodeURIComponent(filtro)}`
+        + "&$select=number,vendorNumber,vendorCreditMemoNumber,creditMemoDate,currencyCode,totalAmountExcludingTax,totalAmountIncludingTax,status",
+      { cache: "no-store" });
+      if (!res.ok) throw new Error(`BC ${res.status} en purchaseCreditMemos: ${(await res.text()).slice(0, 250)}`);
+      for (const c of (await res.json())?.value ?? []) {
+        if (!NC_REGISTRADA.has(c.status)) continue;
+        docs.push({
+          numero: String(c.number ?? ""), tipo: "nota_credito", numeroProveedor: String(c.vendorCreditMemoNumber ?? ""),
+          fecha: String(c.creditMemoDate ?? ""), proveedor: String(c.vendorNumber ?? ""), moneda: String(c.currencyCode ?? ""),
+          sinIva: Number(c.totalAmountExcludingTax ?? 0) || 0, conIva: Number(c.totalAmountIncludingTax ?? 0) || 0,
+        });
+      }
+    }
+    for (const t of trozos(facs, TANDA_AJUSTES)) {
+      const filtro = t.map((n) => `number eq '${odataStr(n)}'`).join(" or ");
+      const res = await bcFetch(`${stdRoot()}/companies(${cid})/purchaseInvoices?$filter=${encodeURIComponent(filtro)}`
+        + "&$select=number,vendorNumber,vendorInvoiceNumber,invoiceDate,currencyCode,totalAmountExcludingTax,totalAmountIncludingTax",
+      { cache: "no-store" });
+      if (!res.ok) throw new Error(`BC ${res.status} en purchaseInvoices: ${(await res.text()).slice(0, 250)}`);
+      for (const f of (await res.json())?.value ?? []) {
+        if (!/^CFR/i.test(String(f.number ?? ""))) continue;
+        docs.push({
+          numero: String(f.number ?? ""), tipo: "factura", numeroProveedor: String(f.vendorInvoiceNumber ?? ""),
+          fecha: String(f.invoiceDate ?? ""), proveedor: String(f.vendorNumber ?? ""), moneda: String(f.currencyCode ?? ""),
+          sinIva: Number(f.totalAmountExcludingTax ?? 0) || 0, conIva: Number(f.totalAmountIncludingTax ?? 0) || 0,
+        });
+      }
+    }
+    return ajustesDeFacturas(movsFacturas, movsCargos, docs);
+  } catch (e: any) {
+    console.error("bcAjustesDeFacturas:", e?.message ?? e);
+    return new Map();
+  }
 }
 
 export type BcProveedorCedula = { codigo: string; nombre: string; cedula: string };

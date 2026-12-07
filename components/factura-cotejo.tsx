@@ -10,6 +10,7 @@ import type { DuennoEnlace, NotaQueAnula, OtroComprobante } from "@/lib/enlace-f
 import { estaRegistrada } from "@/lib/vigilancia-facturas";
 import type { BcFacturaCompraDetalle } from "@/lib/bc";
 import type { FacturaCorreo } from "@/lib/repo-facturas-correo";
+import { totalConAjustes, type AjusteFactura } from "@/lib/ajustes-factura";
 
 // LOS DOS LADOS DE UNA FACTURA, UNO AL LADO DEL OTRO.
 //
@@ -34,7 +35,7 @@ type Lado<T> = { ok: true } & T | { ok: false; error: string };
 type Datos = {
   factura: FacturaCorreo;
   correo: Lado<{ archivo: string; lineas: LineaComprobante[]; resumen: ResumenComprobante }>;
-  bc: Lado<{ factura: BcFacturaCompraDetalle; esPrevia: boolean; anuladaPor?: NotaQueAnula[] }>;
+  bc: Lado<{ factura: BcFacturaCompraDetalle; esPrevia: boolean; anuladaPor?: NotaQueAnula[]; ajustes?: AjusteFactura[] }>;
   candidatos: Candidato[];
   candidatosError?: string;
   renglones: CotejoRenglones | null;
@@ -120,6 +121,7 @@ export function FacturaCotejo({ fila, onCambio, onClose }: {
   const correo = datos?.correo.ok ? datos.correo : null;
   const duenno = esPrevia ? datos?.duenno ?? null : null;
   const anuladaPor = datos?.bc.ok ? datos.bc.anuladaPor ?? [] : [];
+  const ajustes = datos?.bc.ok ? datos.bc.ajustes ?? [] : [];
   const cargando = !datos && !error;
   const tipo = TIPOS[actual.tipoDoc] ?? "Comprobante";
 
@@ -148,7 +150,7 @@ export function FacturaCotejo({ fila, onCambio, onClose }: {
       {/* Con la factura de BC anulada, "BC tiene ₡X de más" es ruido: no tiene nada.
           Mirando una para enlazar sí sirve, porque ayuda a confirmar la pareja. */}
       {!(anuladaPor.length > 0 && !esPrevia) && (
-        <Diferencia correo={correo?.resumen ?? null} bc={bc} renglones={datos?.renglones ?? null} esPrevia={esPrevia} />
+        <Diferencia correo={correo?.resumen ?? null} bc={bc} renglones={datos?.renglones ?? null} esPrevia={esPrevia} ajustes={ajustes} />
       )}
 
       <div className="cot-cols">
@@ -197,7 +199,14 @@ export function FacturaCotejo({ fila, onCambio, onClose }: {
             totales={[
               { rotulo: "Subtotal", monto: bc.subtotal },
               { rotulo: "Impuesto", monto: bc.impuesto },
-              { rotulo: "Total", monto: bc.total, fuerte: true },
+              { rotulo: "Total", monto: bc.total, fuerte: !ajustes.length },
+              // Lo que Contabilidad registró después para corregirla: cada documento,
+              // y lo que de verdad quedó en BC por esta factura.
+              ...ajustes.map((a) => ({
+                rotulo: `${a.tipo === "nota_credito" ? "Nota de crédito" : "Factura de cargo"} ${a.documento}`,
+                monto: a.conIva,
+              })),
+              ...(ajustes.length ? [{ rotulo: "Queda en BC", monto: totalConAjustes(bc.total, ajustes), fuerte: true }] : []),
             ]}
             pie={esPrevia ? (
               <div className="row gap-2 wrap" style={{ justifyContent: "space-between" }}>
@@ -440,11 +449,12 @@ function EstadoBadge({ factura }: { factura: FacturaCorreo }) {
 // problema de una factura enlazada, sino que ayuda a decidir si esa es. Por eso ahí
 // sí se dice en verde que todo calza — es el dato que uno busca justo antes de tocar
 // "Sí, es esta", y callárselo obliga a comparar los números a ojo.
-function Diferencia({ correo, bc, renglones, esPrevia }: {
+function Diferencia({ correo, bc, renglones, esPrevia, ajustes }: {
   correo: ResumenComprobante | null;
   bc: BcFacturaCompraDetalle | null;
   renglones: CotejoRenglones | null;
   esPrevia: boolean;
+  ajustes: AjusteFactura[];
 }) {
   if (!correo || !bc) return null;
   if (correo.moneda !== bc.moneda) {
@@ -455,6 +465,31 @@ function Diferencia({ correo, bc, renglones, esPrevia }: {
       </Aviso>
     );
   }
+
+  // CORREGIDA CON UN AJUSTE APARTE (nota de crédito o factura de cargo sobre la
+  // recepción). La factura y sus renglones siguen diciendo lo de antes —el ajuste no
+  // la toca—, así que lo que se compara es lo que quedó: factura más ajustes.
+  if (ajustes.length) {
+    const queda = totalConAjustes(bc.total, ajustes);
+    const resto = Math.round((queda - correo.total) * 100) / 100;
+    const cuales = ajustes.map((a) => a.documento).join(" y ");
+    if (Math.abs(resto) <= 0.5) {
+      return (
+        <Aviso tono="green" titulo="Cuadra con los ajustes que se registraron en Business Central">
+          La factura quedó por {money(bc.total, bc.moneda)} y se corrigió con {cuales}: queda
+          en {money(queda, bc.moneda)}, lo mismo que cobró el proveedor. Los renglones de abajo siguen con el
+          precio de antes porque el ajuste va en un documento aparte.
+        </Aviso>
+      );
+    }
+    return (
+      <Aviso tono="yellow" titulo={`Aun con los ajustes, Business Central tiene ${money(Math.abs(resto), bc.moneda)} ${resto > 0 ? "de más" : "de menos"}`}>
+        El proveedor cobró {money(correo.total, correo.moneda)}. La factura quedó por {money(bc.total, bc.moneda)} y
+        con {cuales} queda en {money(queda, bc.moneda)}.
+      </Aviso>
+    );
+  }
+
   const dif = Math.round((bc.total - correo.total) * 100) / 100;
   const cuadranRenglones = !!renglones && renglones.calzan === renglones.enCorreo && renglones.calzan === renglones.enBc;
   const cuadraTodo = Math.abs(dif) <= 0.5 && cuadranRenglones;

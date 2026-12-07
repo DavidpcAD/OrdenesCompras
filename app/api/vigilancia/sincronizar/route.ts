@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 import { exigirSesion } from "@/lib/actor";
 import { facturasYProveedoresDeBc } from "@/lib/bc-facturas-cache";
-import { bcNotasCreditoCompra, type BcNotaCreditoCompra } from "@/lib/bc";
+import { bcAjustesDeFacturas, bcFacturaCompraConLineas, bcNotasCreditoCompra, type BcNotaCreditoCompra } from "@/lib/bc";
+import { separarPorAjustes, totalConAjustes } from "@/lib/ajustes-factura";
 import { facturasAnuladas, facturasParaCotejo } from "@/lib/enlace-factura";
 import { cruzar, type Comprobante } from "@/lib/cruce-correo-bc";
 import { estadoBuzon, leerBuzon } from "@/lib/graph-buzon";
 import {
   tablaCorreoExiste, FALTA_TABLA, guardarComprobantes, pendientesDeCotejo,
   guardarCotejo, leerSincronizacion, guardarSincronizacion, marcarRechazadas,
-  bcNumerosRetenidos, type ResultadoCotejo,
+  bcNumerosRetenidos, descuadradasAMano, marcarCuadraConAjustes, type ResultadoCotejo,
 } from "@/lib/repo-facturas-correo";
 
 export const runtime = "nodejs";
@@ -169,13 +170,28 @@ async function correr(buzon: ReturnType<typeof estadoBuzon>, emitir: (o: unknown
       const libres = facturasParaCotejo(facturas, retenidas, facturasAnuladas(facturas, notas));
       const cruce = cruzar(comprobantes, libres, proveedores);
 
+      // LOS AJUSTES (dic 2026): una descuadrada que Contabilidad ya corrigió en BC con
+      // una nota de crédito o una factura de cargo sobre la recepción cuadra con ellos,
+      // aunque la factura original siga diciendo lo mismo. Ver lib/ajustes-factura.ts.
+      // Solo se pregunta por las que difieren en más que céntimos: el redondeo del IVA
+      // no se corrige con un documento, y así son pocas consultas.
+      const porAjuste = cruce.descuadradas.filter((c) => Math.abs(c.diferencia) >= 1).map((c) => c.factura.numero);
+      const ajustes = porAjuste.length ? await bcAjustesDeFacturas(porAjuste) : new Map();
+      const { cuadran, siguen } = separarPorAjustes(cruce.descuadradas, ajustes);
+
       const resultados: ResultadoCotejo[] = [
         ...cruce.calzadas.map((c) => ({
           clave: c.comprobante.clave, estado: "registrada" as const,
           bcNumero: c.factura.numero, bcProveedor: c.factura.proveedorCodigo,
           bcTotal: c.factura.total, bcCalzePor: c.por,
         })),
-        ...cruce.descuadradas.map((c) => ({
+        // El total que se guarda es el que de verdad quedó en BC: factura más ajustes.
+        ...cuadran.map((c) => ({
+          clave: c.comprobante.clave, estado: "registrada" as const,
+          bcNumero: c.factura.numero, bcProveedor: c.factura.proveedorCodigo,
+          bcTotal: c.totalAjustado, bcCalzePor: c.por,
+        })),
+        ...siguen.map((c) => ({
           clave: c.comprobante.clave, estado: "descuadrada" as const,
           bcNumero: c.factura.numero, bcProveedor: c.factura.proveedorCodigo,
           bcTotal: c.factura.total, bcCalzePor: c.por,
@@ -193,6 +209,28 @@ async function correr(buzon: ReturnType<typeof estadoBuzon>, emitir: (o: unknown
     }
   } catch (e: any) {
     errorBc = e?.message ?? "No se pudo cotejar contra Business Central.";
+  }
+
+  // --- 5: las enlazadas A MANO que ya se corrigieron en BC ---------------------
+  // El cotejo de arriba no las vuelve a mirar (el enlace a mano manda), así que si
+  // Contabilidad registra el ajuste DESPUÉS de enlazarla, se quedaban "No cuadra"
+  // para siempre. Acá solo se les recalcula el monto; el enlace no se toca.
+  try {
+    const aMano = await descuadradasAMano();
+    if (aMano.length) {
+      const ajustes = await bcAjustesDeFacturas(aMano.map((f) => f.bcNumero ?? ""));
+      for (const f of aMano) {
+        const aj = ajustes.get(f.bcNumero ?? "");
+        if (!aj?.length) continue;
+        const enBc = await bcFacturaCompraConLineas(f.bcNumero ?? "").catch(() => null);
+        if (!enBc || enBc.moneda !== f.moneda) continue;
+        const total = totalConAjustes(enBc.total, aj);
+        if (Math.abs(total - f.total) <= 0.5) await marcarCuadraConAjustes(f.clave, total);
+      }
+    }
+  } catch (e: any) {
+    // No tumba la vuelta: lo peor que pasa es que siga diciendo "No cuadra" un rato más.
+    console.error("vigilancia/sincronizar ajustes a mano:", e?.message ?? e);
   }
 
   emitir({
