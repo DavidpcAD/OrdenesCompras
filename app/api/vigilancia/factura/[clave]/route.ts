@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { bcAjustesDeFacturas, bcFacturaCompraConLineas, bcNotasDeFactura, type BcFacturaCompraDetalle } from "@/lib/bc";
-import { totalConAjustes, type AjusteFactura } from "@/lib/ajustes-factura";
+import { bcFacturaCompraConLineas, bcNotasDeFactura, type BcFacturaCompraDetalle } from "@/lib/bc";
 import { facturasYProveedoresDeBc } from "@/lib/bc-facturas-cache";
 import { candidatosDeFactura, cotejarRenglones, type Candidato, type CotejoRenglones } from "@/lib/candidatos-bc";
 import { leerLineasXml, leerResumenXml, type LineaComprobante, type ResumenComprobante } from "@/lib/cruce-correo-bc";
@@ -46,9 +45,6 @@ export type LadoBc =
       ok: true; factura: BcFacturaCompraDetalle; esPrevia: boolean;
       /** Las notas de crédito que dejan ESTA factura en cero. Vacío = está vigente. */
       anuladaPor: NotaQueAnula[];
-      /** Las notas de crédito y facturas de cargo que la corrigieron después
-       *  (lib/ajustes-factura.ts). Su total de verdad es `factura.total` más estos. */
-      ajustes: AjusteFactura[];
     }
   | { ok: false; error: string };
 
@@ -200,12 +196,8 @@ export async function POST(req: NextRequest, { params }: { params: { clave: stri
           { status: 409 },
         );
       }
-      // Con los ajustes que se le registraron después (nota de crédito o factura de
-      // cargo sobre la recepción): es lo que de verdad quedó en BC por esta factura.
-      const ajustes = (await bcAjustesDeFacturas([enBc.numero])).get(enBc.numero) ?? [];
-      const totalBc = totalConAjustes(enBc.total, ajustes);
-      const cuadra = enBc.moneda === factura.moneda && Math.abs(totalBc - factura.total) <= 0.5;
-      const datos = { numero: enBc.numero, proveedor: enBc.proveedorCodigo, total: totalBc, cuadra };
+      const cuadra = enBc.moneda === factura.moneda && Math.abs(enBc.total - factura.total) <= 0.5;
+      const datos = { numero: enBc.numero, proveedor: enBc.proveedorCodigo, total: enBc.total, cuadra };
       const nota = typeof body.nota === "string" ? body.nota : undefined;
 
       const duenno = await quienLaTiene(numero, clave);
@@ -307,15 +299,14 @@ async function ladoCorreo(webLink: string | null, clave: string): Promise<LadoCo
 async function ladoBc(bcNumero: string, esPrevia: boolean): Promise<LadoBc> {
   if (!bcNumero) return { ok: false, error: "Todavía no se ha encontrado esta factura en Business Central." };
   try {
-    const [factura, notas, ajustes] = await Promise.all([
+    const [factura, notas] = await Promise.all([
       bcFacturaCompraConLineas(bcNumero),
       // Que falle esta lectura no es razón para no mostrar la factura.
       bcNotasDeFactura(bcNumero).catch(() => []),
-      bcAjustesDeFacturas([bcNumero]),   // no tira: sin respuesta, sin ajustes
     ]);
     if (!factura) return { ok: false, error: `Business Central ya no tiene la factura ${bcNumero}.` };
     const anuladaPor = facturasAnuladas([factura], notas).get(factura.numero) ?? [];
-    return { ok: true, factura, esPrevia, anuladaPor, ajustes: ajustes.get(factura.numero) ?? [] };
+    return { ok: true, factura, esPrevia, anuladaPor };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? "No se pudo leer la factura en Business Central." };
   }

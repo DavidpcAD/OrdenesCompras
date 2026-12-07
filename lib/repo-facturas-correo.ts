@@ -525,40 +525,6 @@ export async function marcarRevisada(clave: string, revisada: boolean, usuario: 
 }
 
 /**
- * Las descuadradas ENLAZADAS A MANO contra una factura registrada. El cotejo
- * automático no las vuelve a mirar (el enlace a mano manda), así que cuando
- * Contabilidad corrige la factura en BC con un ajuste aparte —nota de crédito o
- * factura de cargo, ver lib/ajustes-factura.ts— nadie se enteraba. Las más nuevas
- * primero; son pocas.
- */
-export async function descuadradasAMano(max = 40): Promise<FacturaCorreo[]> {
-  if (!(await tablaCorreoExiste())) return [];
-  const pool = await getPool();
-  const r = await pool.request().input("max", sql.Int, max).query(`
-    SELECT TOP (@max) * FROM dbo.FacturaCorreo
-    WHERE estado = 'descuadrada' AND bcCalzePor = 'manual' AND bcNumero LIKE 'CFR%'
-    ORDER BY fechaEmision DESC`);
-  return r.recordset.map(fila);
-}
-
-/**
- * Cuadra con los ajustes que se le registraron en BC: pasa a "registrada" con el
- * total que de verdad quedó allá. El enlace sigue siendo a mano y la marca de
- * revisada no se toca.
- */
-export async function marcarCuadraConAjustes(clave: string, total: number): Promise<void> {
-  if (!(await tablaCorreoExiste())) return;
-  const pool = await getPool();
-  await pool.request()
-    .input("clave", sql.Char(50), clave)
-    .input("total", sql.Decimal(19, 4), total)
-    .query(`
-      UPDATE dbo.FacturaCorreo
-      SET estado = 'registrada', bcTotal = @total, ultimoCotejo = getdate()
-      WHERE clave = @clave AND estado = 'descuadrada'`);
-}
-
-/**
  * "Esta del correo es esta de BC" — el enlace a mano.
  *
  * Es la salida para el caso que el cotejo automático no puede resolver: la factura SÍ
