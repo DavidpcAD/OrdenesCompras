@@ -37,3 +37,11 @@ test("unir con y", () => {
   assert.equal(unirConY(["a", "b"]), "a y b");
   assert.equal(unirConY(["a", "b", "c"]), "a, b y c");
 });
+
+test("el total contra la factura del correo apaga el botón y dice qué falta", () => {
+  assert.deepEqual(faltaParaRegistrar({ ...listo, contraCorreo: null }), []);
+  assert.deepEqual(faltaParaRegistrar({ ...listo, contraCorreo: "no_cuadra" }),
+    ["que el total cuadre con la factura que llegó al correo"]);
+  assert.deepEqual(faltaParaRegistrar({ ...listo, contraCorreo: "falta_motivo" }),
+    ["decir por qué el total no cuadra con la factura del correo"]);
+});

@@ -2101,6 +2101,16 @@ td.ds-col-fija {
   .bz-alerta { flex-wrap: wrap; }
   .bz-alerta > .ds-btn { width: 100%; }
 }
+/* El total contra la factura del correo (components/contra-comprobante.tsx), en
+   Registrar factura y en Facturas en revisión: el motivo se pide dentro del mismo
+   aviso, motivo y detalle lado a lado; en celular uno debajo del otro. */
+.contra-xml { flex: 1; min-width: 0; }
+.contra-xml__p { margin: 0 0 var(--ds-space-1); }
+.contra-xml__campos {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--ds-space-3); margin-top: var(--ds-space-3);
+}
+@media (max-width: 640px) { .contra-xml__campos { grid-template-columns: minmax(0, 1fr); } }
 
 /* Fila de 3 tiles: 3 en desktop, apila en móvil (evita que se corte el 3º). */
 .tiles-3 { grid-template-columns: repeat(3, 1fr); }

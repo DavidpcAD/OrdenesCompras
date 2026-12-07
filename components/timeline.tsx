@@ -46,6 +46,7 @@ const LABEL: Record<string, string> = {
   pdf_proveedor: "PDF bajado para el proveedor",
   enviada_proveedor: "Marcada como enviada al proveedor",
   envio_deshecho: "Se quitó la marca de enviada",
+  factura_dif_correo: "Factura registrada con diferencia contra el correo",
 };
 
 // Etiqueta contextual: el mismo tipo de movimiento se lee distinto según
@@ -141,6 +142,7 @@ function colorPunto(m: Movimiento): string {
       case "bc_encabezado": return "var(--ds-color-yellow)";  // cambió el proveedor/moneda del pedido
       case "bc_iva_exento": return "var(--ds-color-yellow)";  // se le quitó el IVA al pedido en BC
       case "precio_corregido": return "var(--ds-color-yellow)";  // cambió el precio de algo ya recibido
+      case "factura_dif_correo": return "var(--ds-color-yellow)"; // se registró aunque no cuadraba con el XML
       case "recepcion_juntada": return "var(--ds-color-gray-400)"; // dos recepciones en revisión, ahora una
       case "recepcion_no_llego": return "var(--ds-color-red-100)"; // se había dado por recibido y no llegó
       case "pdf_proveedor":

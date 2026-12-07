@@ -336,6 +336,7 @@ const RECIBIR: HelpEntry = {
     "Antes de registrar, en “Foto de la factura” podés adjuntar la foto de la factura física: se guarda con la recepción y después la ves en Facturas digitadas.",
     "Si la factura está bien → “Registrar factura” y escribí el N.º de factura del proveedor.",
     "Al escribir el N.º, la app busca el comprobante que el proveedor mandó al correo de facturación. Si lo encuentra, bajo “Fecha de la factura” te dice la fecha de emisión de verdad y si no coincide con la que pusiste; “Usar esa fecha” la corrige.",
+    "Con ese mismo comprobante, la app compara el total que cobró el proveedor contra el “Total factura (con IVA)” que va a quedar en Business Central. Si no cuadra, sale un aviso rojo arriba de los totales y el botón se apaga. Si BC quedaría con MENOS (la factura trae material de otra orden, cobra algo que no llegó, o el proveedor cobró de más y se le pide nota de crédito), elegí el motivo y registrá. Si BC quedaría con MÁS, casi siempre es que la orden tiene otro precio: Bodega no puede registrarla así — recibí sin factura y Contabilidad corrige el precio. Los céntimos de redondeo no cuentan.",
     "Lo normal es esperar la factura. Si no vino (o viene mala) y el material ya se tiene que usar → abajo de todo, “¿Llegó el material pero no la factura?” → “Recibir sin factura”: te pide el motivo y Contabilidad la registra después.",
   ],
   tips: [
@@ -431,6 +432,7 @@ const ARCHIVO: HelpEntry = {
     "Buscá o filtrá la orden/factura que necesitás.",
     "Abrila para ver el detalle y las facturas asociadas.",
     "En revisión: “Registrar factura” → N.º del proveedor → ajustá las líneas a lo que trae la factura → compará el total con IVA contra el papel.",
+    "Si el comprobante de ese N.º llegó al correo de facturación, la app hace esa comparación sola en “Revisá antes de registrar”: en verde si cuadra; en rojo si no, con el motivo a elegir. Una factura que quedaría con MÁS en BC de lo que cobró el proveedor solo la puede registrar Contabilidad, diciendo por qué; lo normal es corregir antes el precio de lo recibido.",
   ],
 };
 const VIGILANCIA: HelpEntry = {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { bcRegistrarFactura, bcSetTarjetaYDimension, reponerLanzamientoTrasFallo, type EstadoBcPedido, diagnosticarFalloBc, verificarLineasPosteables, frenoRegistroActivo, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc } from "@/lib/bc";
 import { frenarPorEncabezado } from "@/lib/freno-encabezado";
 import { frenarPorPrecio } from "@/lib/freno-precio";
+import { anotarAceptado, frenarPorComprobante } from "@/lib/freno-comprobante";
 import { actor, exigirSesion } from "@/lib/actor";
 import type { Role } from "@/lib/types";
 import { guardarRecepcionTrasBc } from "@/lib/guardado-tras-bc";
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
   const sinSesion = await exigirSesion();
   if (sinSesion) return sinSesion;
   const cuerpo = await req.json().catch(() => ({} as any));
-  const { orderNo, vendorInvoiceNo, vendorNo, ordenId, lineas, postingDate, cargo, tarjeta } = cuerpo ?? {};
+  const { orderNo, vendorInvoiceNo, vendorNo, ordenId, lineas, postingDate, cargo, tarjeta, totalConIva, descuadreAceptado } = cuerpo ?? {};
   // Se declara ACÁ y no dentro del try porque el catch también lo necesita: el
   // intento fallido se anota a nombre de quien lo hizo (ver lib/fallo-posteo.ts).
   let quien: { usuario: string; rol: Role } | null = null;
@@ -84,6 +85,15 @@ export async function POST(req: Request) {
     // quede firmado en los Movs. proyecto ("Realizado por"), que hasta ahora salía
     // en blanco porque el usuario de BC es siempre la cuenta de servicio.
     quien = await actor(cuerpo);
+    // FRENO 4 — EL PAPEL: que el total que va a quedar en BC sea el que cobró el
+    // proveedor, según el XML que mandó al buzón. Va después de saber QUIÉN registra
+    // (BC de más solo lo deja pasar Contabilidad) y antes de tocar BC (la tarjeta ya
+    // escribe en el pedido). Ver lib/contra-comprobante.ts.
+    const frenoXml = await frenarPorComprobante({
+      orden: frenoProv.orden, numeroFactura: vendorInvoiceNo, totalConIva,
+      aceptado: descuadreAceptado, rol: quien.rol, accion: "registrar",
+    }).catch(() => null);   // el freno nunca puede tumbar un registro por su cuenta
+    if (frenoXml && "freno" in frenoXml) return NextResponse.json(frenoXml.freno, { status: 409 });
     // PAGO CON TARJETA — SOLO CONTABILIDAD (cualquier orden). Antes de postear, ponerle al pedido la
     // forma de pago (la tarjeta) y la dimensión del encabezado. Lo hace el codeunit, que
     // reabre y relanza sin re-disparar la aprobación (AdelanteAPI 1.2.22.0). Va DESPUÉS
@@ -107,6 +117,7 @@ export async function POST(req: Request) {
     // BC ya registró. De acá en adelante NADA puede hacer que la respuesta diga que
     // no se registró: lo único que queda por saber es si además se pudo guardar acá.
     const guardado = await guardarRecepcionTrasBc(cuerpo?.recepcion, postedNo, quien, ordenId);
+    await anotarAceptado(frenoXml, ordenId, quien);
     return NextResponse.json({ ok: true, postedNo, ...guardado });
   } catch (e: any) {
     const error = String(e?.message ?? e);

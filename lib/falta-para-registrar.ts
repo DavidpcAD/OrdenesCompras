@@ -18,6 +18,10 @@ export type DatosParaRegistrar = {
   tarjeta: string;           // forma de pago
   dimCode: string;           // dimensión del encabezado
   dimValue: string;          // valor de esa dimensión
+  // El total contra la factura que llegó al correo (lib/contra-comprobante.ts):
+  // "no_cuadra" = BC quedaría de más y quien registra no puede aceptarlo;
+  // "falta_motivo" = puede seguir, pero tiene que decir por qué no cuadra.
+  contraCorreo?: "no_cuadra" | "falta_motivo" | null;
 };
 
 /** Lo que falta, en el orden en que aparece en la pantalla. Vacía = se puede registrar. */
@@ -30,6 +34,8 @@ export function faltaParaRegistrar(d: DatosParaRegistrar): string[] {
     if (!String(d.dimValue ?? "").trim()) falta.push("el valor de la dimensión");
   }
   if (!d.algoRecibido) falta.push("la cantidad que llegó en al menos una línea");
+  if (d.contraCorreo === "no_cuadra") falta.push("que el total cuadre con la factura que llegó al correo");
+  if (d.contraCorreo === "falta_motivo") falta.push("decir por qué el total no cuadra con la factura del correo");
   return falta;
 }
 
