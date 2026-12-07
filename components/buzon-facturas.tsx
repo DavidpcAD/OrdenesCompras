@@ -12,6 +12,7 @@ import { formatDate, formatDateTime, money, num, todayISO as hoyISO } from "@/li
 import { TIPOS } from "@/lib/cruce-correo-bc";
 import type { FacturaCorreo } from "@/lib/repo-facturas-correo";
 import type { MarcaCandidato } from "@/lib/candidatos-bc";
+import { CRITERIO_DESCUADRE, descuadreDeMonto, type Descuadre } from "@/lib/descuadre-monto";
 
 // EL BUZÓN, EN VIVO — cada comprobante que llegó y si ya se registró en BC.
 //
@@ -40,7 +41,17 @@ type Datos = {
 
 const CADA_MS = 3 * 60 * 1000;   // el buzón recibe ~45 correos al día; cada 3 min sobra
 
-type Filtro = "todas" | "pendiente" | "registrada" | "descuadrada" | "rechazada" | "porRevisar" | "conCandidato";
+type Filtro = "todas" | "pendiente" | "registrada" | "noCuadra" | "rechazada" | "porRevisar" | "conCandidato";
+
+// El descuadre de una fila, solo si BC tiene la factura con OTRO monto. Las
+// "registrada" cuadran por definición (±₡0,50) y no se miden.
+const descuadreDe = (f: FacturaCorreo): Descuadre | null =>
+  f.estado === "descuadrada" ? descuadreDeMonto(f.total, f.bcTotal, f.moneda) : null;
+// "No cuadra" de verdad: un precio o una cantidad distinta, no céntimos de redondeo.
+const noCuadra = (f: FacturaCorreo) => !!descuadreDe(f)?.significativo;
+// Lo que se registró en BC y cuadra para efectos prácticos: igual, o corrida por redondeo.
+const cuadra = (f: FacturaCorreo) =>
+  f.estado === "registrada" || (f.estado === "descuadrada" && !noCuadra(f));
 
 // Qué está pasando, en palabras. Un porcentaje sin decir de qué no informa nada.
 const FASES: Record<string, string> = {
@@ -215,23 +226,43 @@ export function BuzonFacturas() {
     }
   }, []);
 
+  // "Ya registradas" incluye las corridas por céntimos y "No cuadra" cuenta solo las
+  // de precio: con decenas de filas de redondeo en el mismo recuadro, las de verdad no se veían.
   const conteo = useMemo(() => ({
     pendiente: filas.filter((f) => f.estado === "pendiente").length,
-    registrada: filas.filter((f) => f.estado === "registrada").length,
-    descuadrada: filas.filter((f) => f.estado === "descuadrada").length,
+    registrada: filas.filter(cuadra).length,
+    noCuadra: filas.filter(noCuadra).length,
     rechazada: filas.filter((f) => f.estado === "rechazada").length,
     porRevisar: filas.filter((f) => !f.revisada).length,
     conCandidato: filas.filter((f) => f.estado === "pendiente" && marcas[f.clave]).length,
   }), [filas, marcas]);
 
   // La base del porcentaje: solo lo que de verdad le tocaba a esta compañía.
-  const base = conteo.registrada + conteo.descuadrada + conteo.pendiente;
-  const pctEnBc = base ? Math.round(((conteo.registrada + conteo.descuadrada) / base) * 100) : 0;
+  const base = conteo.registrada + conteo.noCuadra + conteo.pendiente;
+  const pctEnBc = base ? Math.round(((conteo.registrada + conteo.noCuadra) / base) * 100) : 0;
+
+  // EL AVISO: las que no cuadran y nadie ha revisado todavía. Palomear una la saca de
+  // acá —ya alguien la vio— pero no del recuadro, que sigue contando el problema
+  // hasta que se corrija en BC. La plata va por moneda: sumar colones con dólares
+  // no dice nada.
+  const alerta = useMemo(() => {
+    const filasAlerta = filas.filter((f) => noCuadra(f) && !f.revisada);
+    const porMoneda = new Map<string, { demas: number; demenos: number }>();
+    for (const f of filasAlerta) {
+      const d = descuadreDe(f)!.diferencia;
+      const m = porMoneda.get(f.moneda) ?? { demas: 0, demenos: 0 };
+      if (d > 0) m.demas += d; else m.demenos += -d;
+      porMoneda.set(f.moneda, m);
+    }
+    return { n: filasAlerta.length, porMoneda: [...porMoneda.entries()] };
+  }, [filas]);
 
   const visibles = useMemo(() => {
     if (filtro === "todas") return filas;
     if (filtro === "porRevisar") return filas.filter((f) => !f.revisada);
     if (filtro === "conCandidato") return filas.filter((f) => f.estado === "pendiente" && marcas[f.clave]);
+    if (filtro === "registrada") return filas.filter(cuadra);
+    if (filtro === "noCuadra") return filas.filter(noCuadra);
     return filas.filter((f) => f.estado === filtro);
   }, [filas, filtro, marcas]);
 
@@ -292,6 +323,13 @@ export function BuzonFacturas() {
     { id: "consecutivo", header: "Consecutivo", meta: { label: "Consecutivo" }, accessorFn: (f) => f.consecutivo, cell: (c) => <span className="ds-body-sm ds-muted">{c.getValue()}</span> },
     { id: "llego", header: "Llegó", meta: { label: "Llegó", date: true }, accessorFn: (f) => f.fechaEmision, cell: (c) => <span className="ds-body-sm">{formatDate(c.getValue())}</span> },
     { id: "monto", header: "Monto", meta: { label: "Monto", num: true }, accessorFn: (f) => f.total, cell: (c) => money(c.row.original.total, c.row.original.moneda) },
+    {
+      // BC menos el proveedor. Se ORDENA por tamaño sin importar el signo: ordenar de
+      // mayor a menor deja arriba lo que más plata mueve, sea de más o de menos.
+      id: "diferencia", header: "Diferencia", meta: { label: "Diferencia con BC", num: true },
+      accessorFn: (f) => Math.abs(descuadreDe(f)?.diferencia ?? 0),
+      cell: (c) => <Diferencia f={c.row.original} />,
+    },
     {
       // El N.º de BC, buscable y con enlace a esa factura allá.
       id: "bc", header: "N.º en BC", meta: { label: "N.º en BC" },
@@ -393,6 +431,33 @@ export function BuzonFacturas() {
         )}
       </Card>
 
+      {alerta.n > 0 && (
+        <div className="ds-callout ds-callout--red mb-4 bz-alerta" role="status">
+          <span className="ds-callout__icon"><IconWarning size={18} /></span>
+          <div className="bz-alerta__texto">
+            <div className="ds-callout__title">
+              {alerta.n === 1
+                ? "1 factura quedó en BC por otro monto que el que cobró el proveedor"
+                : `${alerta.n} facturas quedaron en BC por otro monto que el que cobró el proveedor`}
+            </div>
+            <div className="ds-callout__body">
+              {alerta.porMoneda.map(([moneda, m], i) => (
+                <span key={moneda}>
+                  {i > 0 && " · "}
+                  {[
+                    m.demas > 0 ? `BC tiene ${money(m.demas, moneda)} de más` : "",
+                    m.demenos > 0 ? `${m.demas > 0 ? "y" : "BC tiene"} ${money(m.demenos, moneda)} de menos` : "",
+                  ].filter(Boolean).join(" ")}
+                </span>
+              ))}
+              . Casi siempre es que se registró al precio del pedido y el proveedor facturó otro.
+              Al revisar una, palomeala y sale de este aviso.
+            </div>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setFiltro("noCuadra")}>Ver cuáles</Button>
+        </div>
+      )}
+
       {!!filas.length && (
         // Los recuadros son además el filtro: tocar "Sin registrar" deja solo esas.
         // Es el mismo gesto que los chips del resto de la app.
@@ -409,7 +474,7 @@ export function BuzonFacturas() {
 
               Sin `onClick`: los demás recuadros filtran, este es un titular. Si
               filtrara, filtraría por "lo mismo que ya estás viendo". */}
-          <Tile label={`${num.format(conteo.registrada + conteo.descuadrada)} de ${num.format(base)} ya en BC`}
+          <Tile label={`${num.format(conteo.registrada + conteo.noCuadra)} de ${num.format(base)} ya en BC`}
             value={`${pctEnBc}%`}
             accent={pctEnBc >= 90 ? "var(--ds-color-green-200)" : pctEnBc >= 70 ? "var(--ds-color-yellow)" : "var(--ds-color-red-200)"} />
           <Tile label="Sin registrar" value={String(conteo.pendiente)}
@@ -419,10 +484,11 @@ export function BuzonFacturas() {
           <Tile label="Ya registradas" value={String(conteo.registrada)} accent="var(--ds-color-green-200)"
             active={filtro === "registrada"}
             onClick={() => setFiltro(filtro === "registrada" ? "todas" : "registrada")} />
-          <Tile label="No cuadra el monto" value={String(conteo.descuadrada)}
-            accent={conteo.descuadrada ? "var(--ds-color-yellow)" : undefined}
-            active={filtro === "descuadrada"}
-            onClick={() => setFiltro(filtro === "descuadrada" ? "todas" : "descuadrada")} />
+          {/* Solo las de precio: las corridas por céntimos cuentan como registradas. */}
+          <Tile label="No cuadra el monto" value={String(conteo.noCuadra)}
+            accent={conteo.noCuadra ? "var(--ds-color-red-200)" : undefined}
+            active={filtro === "noCuadra"}
+            onClick={() => setFiltro(filtro === "noCuadra" ? "todas" : "noCuadra")} />
           {/* De las "sin registrar", cuántas tienen una factura de BC que podría ser
               ellas —el caso del número mal tecleado—. Es el recuadro por el que hay
               que empezar: son las que se resuelven en un clic, y sin él nadie iba a
@@ -461,7 +527,8 @@ export function BuzonFacturas() {
           <h2 className="ds-subtitle">Lo que llegó al buzón</h2>
           <p className="ds-muted ds-body-sm" style={{ marginTop: 4 }}>
             Buscá por lo que sea: proveedor, cédula, consecutivo, N.º de BC o estado. Los días al lado de
-            «Registrada» son lo que tardó en digitarse desde que llegó el correo.
+            «Registrada» son lo que tardó en digitarse desde que llegó el correo. «Diferencia» es lo que
+            tiene BC menos lo que cobró el proveedor. {CRITERIO_DESCUADRE}
           </p>
           <div className="row gap-3 wrap" style={{ marginTop: 12, alignItems: "flex-end" }}>
             <Field label="Fecha del comprobante">
@@ -502,7 +569,9 @@ export function BuzonFacturas() {
 // estado se lee en dos renglones, y buscar "registrada CFR-010077" tiene que calzar.
 const etiquetaEstado = (f: FacturaCorreo, marca?: MarcaCandidato): string => {
   if (f.estado === "registrada") return `Registrada ${f.bcNumero ?? ""}${f.bcCalzePor === "manual" ? " enlazada a mano" : ""}`;
-  if (f.estado === "descuadrada") return `Registrada no cuadra ${f.bcNumero ?? ""}`;
+  if (f.estado === "descuadrada") {
+    return noCuadra(f) ? `Registrada no cuadra ${f.bcNumero ?? ""}` : `Registrada redondeo ${f.bcNumero ?? ""}`;
+  }
   if (f.estado === "otra_empresa") return `Cerrada de otra empresa del grupo ${f.nota ?? ""}`;
   if (f.estado === "no_aplica") return `Cerrada no aplica ${f.nota ?? ""}`;
   if (f.estado === "rechazada") return `Rechazada en Hacienda ${f.nota ?? ""}`;
@@ -514,10 +583,12 @@ const etiquetaEstado = (f: FacturaCorreo, marca?: MarcaCandidato): string => {
 function Estado({ f, hoy, marca }: { f: FacturaCorreo; hoy: number; marca?: MarcaCandidato }) {
   if (f.estado === "registrada" || f.estado === "descuadrada") {
     const tardo = dias(f.fechaEmision, f.fechaRegistro);
+    const mal = noCuadra(f);
     return (
       <div className="ds-body-sm">
-        <span className="ds-strong">
-          {f.estado === "registrada" ? "Registrada" : "No cuadra"}
+        <span className={mal ? "ds-strong bz-nocuadra" : "ds-strong"}>
+          {mal ? "No cuadra" : "Registrada"}
+          {f.estado === "descuadrada" && !mal && <span className="ds-muted"> · redondeo</span>}
           {f.bcCalzePor === "manual" && <span className="ds-muted"> · a mano</span>}
         </span>
         <div className="ds-muted">
@@ -577,6 +648,22 @@ function Estado({ f, hoy, marca }: { f: FacturaCorreo; hoy: number; marca?: Marc
           {marca.numeroProveedor && <span className="ds-muted"> (N.º {marca.numeroProveedor})</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+// La plata que no cuadra, con el signo y para qué lado. El redondeo se muestra
+// apagado —es un dato, no un problema—; lo demás en rojo.
+function Diferencia({ f }: { f: FacturaCorreo }) {
+  const d = descuadreDe(f);
+  if (!d || d.diferencia === 0) return <span className="ds-muted">—</span>;
+  if (!d.significativo) {
+    return <span className="ds-muted ds-body-sm" title="Redondeo del IVA entre el sistema del proveedor y BC.">{money(Math.abs(d.diferencia), f.moneda)}</span>;
+  }
+  return (
+    <div>
+      <div className="ds-strong bz-nocuadra">{d.diferencia > 0 ? "+" : "−"}{money(Math.abs(d.diferencia), f.moneda)}</div>
+      <div className="ds-muted ds-body-sm">{d.diferencia > 0 ? "BC de más" : "BC de menos"}</div>
     </div>
   );
 }
