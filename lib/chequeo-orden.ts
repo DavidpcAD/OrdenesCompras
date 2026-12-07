@@ -8,9 +8,10 @@
 // distintos: confundirlos fue lo que llenó las pantallas de avisos falsos hasta que
 // nadie miró el que era de verdad.
 import { getOrden, facturasBcDeOrden, guardarChequeoBc } from "./repo.ts";
-import { chequearOrdenContraBc, lineasOrdenParaCotejo, bcLineasFacturaRegistrada, bcLineasFacturadasDePedido, bcReversionesDeFacturas } from "./bc.ts";
-import { cotejarLineas, proveedoresAjenos, documentosAjenos, type Diferencia, type LineaBc } from "./bc-conciliacion.ts";
-import { formatDate as fechaCr } from "./helpers.ts";
+import { chequearOrdenContraBc, lineasOrdenParaCotejo, bcLineasFacturaRegistrada, bcLineasFacturadasDePedido, bcReversionesDeFacturas, bcAjustesDeFacturas } from "./bc.ts";
+import { cotejarLineas, proveedoresAjenos, documentosAjenos, type Cotejo, type Diferencia, type LineaBc } from "./bc-conciliacion.ts";
+import { describirAjustes, lineasConAjustes, type AjusteFactura } from "./ajustes-factura.ts";
+import { formatDate as fechaCr, money } from "./helpers.ts";
 import type { Orden } from "./types.ts";
 import type { Role } from "./types.ts";
 
@@ -82,8 +83,9 @@ export async function chequearOrdenAFondo(
   const porPedido = await bcLineasFacturadasDePedido(orden.bcNumber);
   if (porPedido && porPedido.length) {
     const facturadoApp = facturadoDe(orden);
-    const cotejo = cotejarLineas(facturadoApp, porPedido, { ignorarVariante: false });
     const docs = [...new Set(porPedido.map((l) => l.documentNo).filter(Boolean))];
+    const { cotejo, ajustes } = await cotejarConAjustes(
+      docs, (lineas) => cotejarLineas(facturadoApp, lineas, { ignorarVariante: false }), porPedido);
 
     // EL PROVEEDOR MANDA SOBRE LAS LÍNEAS. Mismo criterio que para el pedido vivo:
     // que los artículos, cantidades y precios cuadren no dice nada si la factura
@@ -147,9 +149,10 @@ export async function chequearOrdenAFondo(
       };
     }
 
-    const mensaje = cotejo.ok
+    const mensaje = (cotejo.ok
       ? `Lo facturado coincide con lo que Business Central registró contra ${orden.bcNumber}${docs.length ? ` (${docs.join(", ")})` : ""}.`
-      : `La orden y lo que Business Central registró contra ${orden.bcNumber}${docs.length ? ` (${docs.join(", ")})` : ""} NO coinciden. ${cotejo.resumen}`;
+      : `La orden y lo que Business Central registró contra ${orden.bcNumber}${docs.length ? ` (${docs.join(", ")})` : ""} NO coinciden. ${cotejo.resumen}`)
+      + conAjustes(ajustes);
     await guardar(cotejo.ok ? "ok" : "desalineado", mensaje);
     return {
       estado: cotejo.ok ? "ok" : "desalineado", contra: "factura", facturas: docs,
@@ -184,17 +187,46 @@ export async function chequearOrdenAFondo(
 
   // Se compara lo FACTURADO (no lo recibido): el espejo de una factura de compra
   // registrada es la cantidad facturada de la línea. Sin variante: la API estándar
-  // de líneas de factura no devuelve su código.
-  const cotejo = cotejarLineas(facturadoDe(orden, true), lineasBc, { ignorarVariante: true });
+  // de líneas de factura no devuelve su código. Con los ajustes, igual que arriba.
+  const app = facturadoDe(orden, true);
+  const { cotejo, ajustes } = await cotejarConAjustes(
+    facturas, (lineas) => cotejarLineas(app, lineas, { ignorarVariante: true }), lineasBc);
   const cola = sinLeer ? ` (${sinLeer} factura(s) no se pudieron leer)` : "";
-  const mensaje = cotejo.ok
+  const mensaje = (cotejo.ok
     ? `Lo facturado coincide con ${facturas.join(", ")} en Business Central${cola}.`
-    : `La orden y la(s) factura(s) ${facturas.join(", ")} registradas en Business Central NO coinciden. ${cotejo.resumen}${cola}`;
+    : `La orden y la(s) factura(s) ${facturas.join(", ")} registradas en Business Central NO coinciden. ${cotejo.resumen}${cola}`)
+    + conAjustes(ajustes);
   await guardar(cotejo.ok ? "ok" : "desalineado", mensaje);
   return {
     estado: cotejo.ok ? "ok" : "desalineado", contra: "factura", facturas,
     mensaje, diferencias: cotejo.diferencias, importeEnJuego: cotejo.importeEnJuego,
   };
+}
+
+// UNA FACTURA REGISTRADA A OTRO PRECIO Y CORREGIDA DESPUÉS con una nota de crédito o
+// una factura de cargo sobre la recepción: su línea sigue diciendo el precio viejo,
+// pero lo que quedó en BC es la línea más el ajuste (lib/ajustes-factura.ts). Los
+// ajustes se buscan SOLO si el cotejo encontró diferencias de precio: el reporte de
+// conciliación pasa por aquí cientos de órdenes, y las que cuadran no necesitan dos
+// consultas más a BC.
+async function cotejarConAjustes(
+  facturas: string[],
+  cotejar: (lineas: LineaBc[]) => Cotejo,
+  lineas: LineaBc[],
+): Promise<{ cotejo: Cotejo; ajustes: Map<string, AjusteFactura[]> }> {
+  const crudo = cotejar(lineas);
+  if (crudo.ok || !crudo.diferencias.some((d) => d.clase === "precio")) return { cotejo: crudo, ajustes: new Map() };
+  const ajustes = await bcAjustesDeFacturas(facturas);
+  if (!ajustes.size) return { cotejo: crudo, ajustes };
+  return { cotejo: cotejar(lineasConAjustes(lineas, ajustes)), ajustes };
+}
+
+// La cola del mensaje cuando se contaron ajustes: qué documentos, para que se pueda
+// comprobar en BC en vez de creerle a la app.
+function conAjustes(ajustes: ReadonlyMap<string, readonly AjusteFactura[]>): string {
+  const todos = [...ajustes.values()].flat();
+  if (!todos.length) return "";
+  return ` Cuenta los ajustes que se le registraron después en BC: ${describirAjustes(todos, (n) => money(n))}.`;
 }
 
 // Misma cosa, a partir del id (la usan las rutas).
