@@ -1985,6 +1985,15 @@ td.ds-col-fija {
    (Nada de --ds-color-black-100 acá: ese token no se remapea en oscuro porque solo se
    usa sobre fondos amarillos, y de texto quedaría negro sobre negro.) */
 .bz-pista { color: var(--ds-text); font-weight: var(--ds-font-weight-semibold); }
+/* Auditoría: lo que no cuadra por precio (no por redondeo) se lee en rojo, y el aviso
+   de arriba pone el botón "Ver cuáles" a la derecha del texto; en celular baja. */
+.bz-nocuadra { color: var(--ds-text-danger); }
+.bz-alerta { align-items: center; }
+.bz-alerta__texto { flex: 1; min-width: 0; }
+@media (max-width: 560px) {
+  .bz-alerta { flex-wrap: wrap; }
+  .bz-alerta > .ds-btn { width: 100%; }
+}
 
 /* =====================  PANTALLA "COMPRAS"  =====================
    Solicitudes, Órdenes y Proveedores son tres vistas de UNA tubería (lo que pidió
