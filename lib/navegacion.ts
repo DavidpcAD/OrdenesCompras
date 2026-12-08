@@ -97,3 +97,41 @@ export function modoSalida(reg: RegistroNav, actual: string, destino: string): "
   const anterior = reg.ruta === actual ? reg.previa : reg.ruta;
   return anterior !== null && anterior === destino.split("?")[0] ? "back" : "replace";
 }
+
+// ─── DE QUÉ MÓDULO ES ESTA PANTALLA (IT-6039, dic 2026) ─────────────────────────
+//
+// Un solo modelo de visibilidad: cualquiera con sesión VE cualquier pantalla; lo que
+// cada rol puede HACER lo decide el servidor (lib/autorizacion.ts). Antes el shell
+// mandaba a cada quien de vuelta a su módulo, así que Bodega no podía mirar una orden
+// de Proveeduría ni Proveeduría el Archivo de Contabilidad, aunque la API ya se lo
+// contestaba. Para saber qué menú mostrar y cuándo avisar "esto es de otro módulo",
+// hay que saber de quién es la ruta: la entrada de menú que MEJOR calza gana.
+
+export type EntradaMenu = { href: string; alt?: string[] };
+
+/** Qué tan bien calza la ruta con una entrada del menú (0 = nada). Un `alt` que termina en `$` es ruta exacta. */
+export function calce(pathname: string, n: EntradaMenu): number {
+  let largo = pathname.startsWith(n.href) ? n.href.length : 0;
+  for (const a of n.alt ?? []) {
+    if (a.endsWith("$")) { if (pathname === a.slice(0, -1)) largo = Math.max(largo, 1000); }
+    else if (pathname.startsWith(a)) largo = Math.max(largo, a.length);
+  }
+  return largo;
+}
+
+/**
+ * El módulo dueño de la pantalla: el que tenga la entrada de menú que mejor calza.
+ * En empate gana el propio —"Órdenes por recibir" y "Proveedores" están en el menú
+ * de Bodega y en el de Contabilidad, y para quien las tiene son suyas—, y después
+ * los demás en el orden del mapa. `null` = ninguna entrada calza.
+ */
+export function moduloDeRuta<R extends string>(pathname: string, propio: R, menus: Record<R, EntradaMenu[]>): R | null {
+  const orden = [propio, ...(Object.keys(menus) as R[]).filter((r) => r !== propio)];
+  let mejor: R | null = null;
+  let largo = 0;
+  for (const r of orden) {
+    const l = Math.max(0, ...menus[r].map((n) => calce(pathname, n)));
+    if (l > largo) { largo = l; mejor = r; }
+  }
+  return mejor;
+}

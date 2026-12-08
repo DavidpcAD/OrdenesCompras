@@ -18,7 +18,7 @@ export default function ProvOrdenDetallePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const toast = useToast();
-  const { pedidos, proveedores, recepciones, setOrdenEstado, corregirBcNumber, cerrarOrden, cerrarSolicitud, descartarOrden, devolverLineasOrden, alinearIvaConBc, exonerarIvaEnBc, nuevaOrdenConPendiente, cargando, modoApi } = useStore();
+  const { pedidos, proveedores, recepciones, setOrdenEstado, corregirBcNumber, cerrarOrden, cerrarSolicitud, descartarOrden, devolverLineasOrden, alinearIvaConBc, exonerarIvaEnBc, nuevaOrdenConPendiente, cargando, modoApi, role } = useStore();
   const [procesando, setProcesando] = useState(false);
   // Quitarle el IVA al pedido EN BC: escribe allá, así que se confirma antes.
   const [exonerando, setExonerando] = useState(false);
@@ -489,7 +489,9 @@ export default function ProvOrdenDetallePage() {
 
   return (
     <>
-      <OrdenDetalle orden={orden} volverHref="/proveeduria/compras?vista=ordenes" volverLabel="Volver a órdenes" acciones={acciones} solicitudHref={solicitudHref}
+      {/* Los botones de trabajo son de Proveeduría: quien consulta desde otro módulo
+          (IT-6039) ve la orden entera, sin botones que el servidor le negaría. */}
+      <OrdenDetalle orden={orden} volverHref="/proveeduria/compras?vista=ordenes" volverLabel="Volver a órdenes" acciones={role === "proveeduria" ? acciones : undefined} solicitudHref={solicitudHref}
         onAlinearIva={() => usarIvaDeBc()}
         onExonerarIva={() => setExonerando(true)}
         refrescoBc={refrescoBc}

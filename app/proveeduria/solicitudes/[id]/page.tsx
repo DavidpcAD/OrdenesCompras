@@ -28,7 +28,10 @@ export default function ProveeduriaPedidoDetallePage() {
   // volver = pantalla anterior, con su filtro (el rótulo se ajusta solo)
   const { volver, etiqueta: volverTexto } = useVolver("/proveeduria/compras?vista=solicitudes", "Volver a solicitudes");
   const toast = useToast();
-  const { pedidos, ordenes, proveedores, setBorrador, devolverPedido, cerrarSolicitud, reabrirSolicitud, retomarOrden, cargando } = useStore();
+  const { pedidos, ordenes, proveedores, setBorrador, devolverPedido, cerrarSolicitud, reabrirSolicitud, retomarOrden, cargando, role } = useStore();
+  // Cualquiera puede ver la solicitud (IT-6039); los botones de trabajo son de Proveeduría,
+  // y el servidor igual los frenaría con un 403.
+  const esProveeduria = role === "proveeduria";
   const [devolverOpen, setDevolverOpen] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [devolviendo, setDevolviendo] = useState(false);
@@ -236,7 +239,7 @@ export default function ProveeduriaPedidoDetallePage() {
             {/* Archivada = solo lectura. Los tres botones de trabajo desaparecen (no
                 se deshabilitan: no hay nada que explicar, la solicitud terminó) y en
                 su lugar queda la salida para deshacerlo. */}
-            {cerrada ? (
+            {!esProveeduria ? null : cerrada ? (
               <Button variant="outline" disabled={cerrando} onClick={deshacerCierre}
                 title="Volver a abrir la solicitud: su saldo vuelve a quedar pendiente">
                 {cerrando ? "Reabriendo…" : "Reabrir solicitud"}
