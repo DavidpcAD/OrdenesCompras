@@ -9,18 +9,32 @@ import { DataTable } from "@/components/data-table";
 import { useStore } from "@/lib/store";
 import { useFiltroPantalla } from "@/lib/use-filtro-pantalla";
 import { cuenta, formatDate, money, motivoNC, ordenPedidos } from "@/lib/helpers";
-import { etiquetaBloqueo, ncPendientesPorProveedor, tieneContacto, type NcDeProveedor, type ProveedorFicha } from "@/lib/proveedores";
+import {
+  ETIQUETA_PROBLEMA, cedulaLegible, etiquetaBloqueo, ncPendientesPorProveedor, porCorregir, problemasDeFichas, tieneContacto,
+  type CedulaDeFacturas, type NcDeProveedor, type ProblemaFicha, type ProveedorFicha,
+} from "@/lib/proveedores";
 
 // PROVEEDORES: la ficha de cada proveedor tal como está en Business Central, con las
 // notas de crédito que tiene pendientes. Para llamarle o escribirle por una NC sin
 // abrir BC (pedido de nov 2026). Solo consulta: lo que falta se completa en BC.
-type Fila = ProveedorFicha & { nc?: NcDeProveedor };
-type Vista = "todos" | "nc" | "sinContacto" | "bloqueados";
-const VISTAS: Vista[] = ["todos", "nc", "sinContacto", "bloqueados"];
+//
+// "Ficha por corregir" (IT-2755, dic 2026): lo que la app ve mal en la ficha —sin
+// grupos contables, cédula repetida o distinta a la de sus facturas— para que
+// Contabilidad lo corrija en BC. La app no corrige nada: señala y sugiere.
+type Fila = ProveedorFicha & { nc?: NcDeProveedor; problemas?: ProblemaFicha[] };
+type Vista = "todos" | "nc" | "corregir" | "sinContacto" | "bloqueados";
+const VISTAS: Vista[] = ["todos", "nc", "corregir", "sinContacto", "bloqueados"];
 const enVista = (f: Fila, v: Vista) =>
-  v === "nc" ? !!f.nc : v === "sinContacto" ? !tieneContacto(f) : v === "bloqueados" ? !!f.bloqueado : true;
+  v === "nc" ? !!f.nc
+    : v === "corregir" ? porCorregir(f.problemas)
+    : v === "sinContacto" ? !tieneContacto(f)
+    : v === "bloqueados" ? !!f.bloqueado
+    : true;
 
 const vacio = <span className="ds-muted">—</span>;
+// En la columna solo va lo que se puede hacer ya: lo que está mal, o lo que falta y ya
+// se sabe cuál es. "Sin cédula" a secas (161 fichas) queda en el detalle, no en la lista.
+const accionables = (f: Fila) => (f.problemas ?? []).filter((p) => p.nivel === "corregir" || !!p.sugerencia);
 const montosNc = (nc: NcDeProveedor) => nc.porMoneda.map(([m, v]) => money(v, m)).join(" + ");
 
 export default function ProveedoresPage() {
@@ -28,22 +42,28 @@ export default function ProveedoresPage() {
   useEffect(() => { cargarNotasCredito(); /* eslint-disable-next-line */ }, []);
 
   const [fichas, setFichas] = useState<ProveedorFicha[] | null>(null);
+  const [cedulasFacturas, setCedulasFacturas] = useState<CedulaDeFacturas[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
     fetch("/api/bc/proveedores-ficha", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d) => { setFichas(Array.isArray(d.proveedores) ? d.proveedores : []); setError(d.error ? String(d.error) : ""); })
+      .then((d) => {
+        setFichas(Array.isArray(d.proveedores) ? d.proveedores : []);
+        setCedulasFacturas(Array.isArray(d.cedulasFacturas) ? d.cedulasFacturas : []);
+        setError(d.error ? String(d.error) : "");
+      })
       .catch((e) => { setFichas([]); setError(String(e?.message ?? e)); });
   }, []);
 
   const [vista, setVista] = useFiltroPantalla<Vista>("adelante_oc_proveedores_vista", "todos", (v) => (VISTAS as string[]).includes(v));
 
   const ncPorProv = useMemo(() => ncPendientesPorProveedor(notasCredito, ordenes, fichas ?? []), [notasCredito, ordenes, fichas]);
+  const problemas = useMemo(() => problemasDeFichas(fichas ?? [], cedulasFacturas), [fichas, cedulasFacturas]);
   // Los que tienen NC pendiente primero (más líneas arriba), después por nombre.
   const filas = useMemo<Fila[]>(() => (fichas ?? [])
-    .map((f) => ({ ...f, nc: ncPorProv.get(f.codigo) }))
+    .map((f) => ({ ...f, nc: ncPorProv.get(f.codigo), problemas: problemas.get(f.codigo) }))
     .sort((a, b) => (b.nc?.lineas.length ?? 0) - (a.nc?.lineas.length ?? 0) || a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" })),
-  [fichas, ncPorProv]);
+  [fichas, ncPorProv, problemas]);
   const cuentaVista = (v: Vista) => filas.filter((f) => enVista(f, v)).length;
   const lista = useMemo(() => filas.filter((f) => enVista(f, vista)), [filas, vista]);
   const ordenDe = (id: string) => ordenes.find((o) => String(o.id) === String(id));
@@ -69,6 +89,19 @@ export default function ProveedoresPage() {
         return nc
           ? <span className="col" style={{ gap: 1, alignItems: "flex-end" }}><span className="ds-strong">{cuenta(nc.lineas.length, "línea", "líneas")}</span><span className="ds-body-sm ds-muted ds-nowrap">{montosNc(nc)}</span></span>
           : vacio;
+      },
+    },
+    {
+      id: "corregir", header: "Por corregir", meta: { label: "Por corregir en BC" },
+      accessorFn: (f) => accionables(f).map((p) => ETIQUETA_PROBLEMA[p.clave]).join(", "),
+      cell: (c) => {
+        const ps = accionables(c.row.original);
+        if (!ps.length) return vacio;
+        return (
+          <span className="row wrap" style={{ gap: 4 }}>
+            {ps.map((p) => <Badge key={p.clave} tone={p.nivel === "corregir" ? "yellow" : "gray"}>{ETIQUETA_PROBLEMA[p.clave]}</Badge>)}
+          </span>
+        );
       },
     },
     { id: "saldo", header: "Saldo", accessorFn: (f) => f.saldo, meta: { label: "Saldo (colones)", num: true }, cell: (c) => c.getValue() ? money(c.getValue()) : vacio },
@@ -132,6 +165,22 @@ export default function ProveedoresPage() {
             </dl>
           </section>
         </div>
+        {!!f.problemas?.length && (
+          <div className="ds-callout ds-callout--yellow" style={{ margin: "var(--ds-space-2) 0" }}>
+            <span className="ds-callout__icon"><IconWarning size={18} /></span>
+            <div>
+              <div className="ds-callout__title">Por corregir en la ficha de BC</div>
+              <ul className="prov-ficha__problemas ds-callout__body">
+                {f.problemas.map((p) => (
+                  <li key={p.clave}>
+                    {p.texto}
+                    {p.sugerencia && <> <span className="ds-muted">Cédula que va:</span> <span className="ds-strong ds-nowrap">{p.sugerencia}</span> <span className="ds-muted">({cedulaLegible(p.sugerencia)})</span></>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
         {f.nc && (
           <>
             <div className="row row--between wrap gap-2" style={{ alignItems: "baseline", margin: "var(--ds-space-2) 0" }}>
@@ -192,6 +241,11 @@ export default function ProveedoresPage() {
           <FiltroChip value={cuentaVista("todos")} label="Todos" onClick={() => setVista("todos")} active={vista === "todos"} />
           <FiltroChip value={cuentaVista("nc")} label="Con NC pendientes" accent="var(--ds-color-red-100)"
             onClick={() => setVista("nc")} active={vista === "nc"} />
+          {(cuentaVista("corregir") > 0 || vista === "corregir") && (
+            <FiltroChip value={cuentaVista("corregir")} label="Ficha por corregir" accent="var(--ds-color-yellow)"
+              title="Algo de la ficha está mal o le falta, y BC no avisa: sin grupos contables, cédula repetida, o distinta a la de sus facturas. Se corrige en BC."
+              onClick={() => setVista("corregir")} active={vista === "corregir"} />
+          )}
           <FiltroChip value={cuentaVista("sinContacto")} label="Sin teléfono ni correo" accent="var(--ds-color-gray-300)"
             title="La ficha de BC no tiene teléfono, celular ni correo: hay que completarla allá."
             onClick={() => setVista("sinContacto")} active={vista === "sinContacto"} />
@@ -212,7 +266,9 @@ export default function ProveedoresPage() {
           loading={fichas === null}
           titulo="Proveedores"
           buscarPlaceholder="Buscar por nombre, código, cédula, teléfono o correo…"
-          vacio={vista === "nc" ? "Ningún proveedor tiene notas de crédito pendientes." : "No hay proveedores en esta vista."}
+          vacio={vista === "nc" ? "Ningún proveedor tiene notas de crédito pendientes."
+            : vista === "corregir" ? "Ninguna ficha tiene algo por corregir."
+            : "No hay proveedores en esta vista."}
           renderExpanded={fichaCompleta}
         />
       </div>

@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claveNombre, enumBc, etiquetaBloqueo, fichaDeOdata, ncPendientesPorProveedor, tieneContacto } from "./proveedores.ts";
+import {
+  cedulaLegible, claveNombre, enumBc, etiquetaBloqueo, fichaDeOdata, formaCedula, ncPendientesPorProveedor, porCorregir,
+  problemasDeFichas, tieneContacto, type ProveedorFicha,
+} from "./proveedores.ts";
 import type { NotaCreditoLinea } from "./types.ts";
 
 // Datos de prueba obvios: el repo es público.
@@ -80,4 +83,109 @@ test("NC por proveedor: sin la orden se cruza por nombre; lo que no calza con ni
   ], [], fichas);
   assert.equal(m.get("PROV-TEST-9")?.lineas.length, 1);
   assert.equal(m.size, 1);
+});
+
+// ─── Fichas por corregir (IT-2755) ───────────────────────────────────────────────
+const ficha = (codigo: string, x: Partial<ProveedorFicha> = {}): ProveedorFicha => ({
+  codigo, nombre: `Proveedor de prueba ${codigo}`, tipoId: "", cedula: "", telefono: "", celular: "", correo: "",
+  direccion: "", ciudad: "", provincia: "", pais: "", codPostal: "", moneda: "", terminosPago: "", formaPago: "",
+  grupoNegocio: "NAC", grupoIva: "NAC", grupoProveedor: "NAC", saldo: 0, vencido: 0, bloqueado: "", modificado: "",
+  ...x,
+});
+const claves = (m: Map<string, { clave: string }[]>, codigo: string) => (m.get(codigo) ?? []).map((p) => p.clave).sort();
+
+test("formaCedula: física 9, jurídica 10 que empieza con 3/4/5, DIMEX 11-12; lo demás no tiene forma", () => {
+  assert.equal(formaCedula("1-0000-0001"), "fisica");
+  assert.equal(formaCedula("3-101-000001"), "juridica");
+  assert.equal(formaCedula("100000000001"), "dimex");
+  assert.equal(formaCedula("12345678"), "");
+  assert.equal(formaCedula("2101000001"), "");
+  assert.equal(formaCedula("C.I.F. B00000000"), "");
+});
+
+test("cedulaLegible: con guiones la física y la jurídica", () => {
+  assert.equal(cedulaLegible("3101000001"), "3-101-000001");
+  assert.equal(cedulaLegible("100000001"), "1-0000-0001");
+  assert.equal(cedulaLegible("100000000001"), "100000000001");
+});
+
+test("problemasDeFichas: una ficha sana no aparece", () => {
+  const m = problemasDeFichas([ficha("PROV-T1", { cedula: "3101000001", tipoId: "Cédula Jurídica" })]);
+  assert.equal(m.size, 0);
+});
+
+test("problemasDeFichas: sin grupos contables es para corregir (BC no deja hacerle pedidos)", () => {
+  const m = problemasDeFichas([ficha("PROV-T1", { cedula: "3101000001", grupoNegocio: "", grupoIva: "" })]);
+  const [p] = m.get("PROV-T1")!;
+  assert.equal(p.clave, "sinGrupos");
+  assert.equal(p.nivel, "corregir");
+  assert.match(p.texto, /Le faltan los grupos contables de negocio y IVA negocio:/);
+});
+
+test("problemasDeFichas: sin cédula, con la de sus facturas → la sugiere y queda por corregir", () => {
+  const m = problemasDeFichas([ficha("PROV-T1")], [{ proveedor: "PROV-T1", cedula: "3101000001", facturas: 4 }]);
+  const [p] = m.get("PROV-T1")!;
+  assert.equal(p.clave, "sinCedula");
+  assert.equal(p.sugerencia, "3101000001");
+  assert.ok(porCorregir(m.get("PROV-T1")));
+  assert.match(p.texto, /Sus 4 facturas del correo vienen/);
+  const una = problemasDeFichas([ficha("PROV-T2")], [{ proveedor: "PROV-T2", cedula: "3101000001", facturas: 1 }]);
+  assert.match(una.get("PROV-T2")![0].texto, /Su factura del correo viene con la 3-101-000001/);
+});
+
+test("problemasDeFichas: sin cédula y sin facturas solo es por completar, no por corregir", () => {
+  const m = problemasDeFichas([ficha("PROV-T1")]);
+  assert.deepEqual(claves(m, "PROV-T1"), ["sinCedula"]);
+  assert.equal(porCorregir(m.get("PROV-T1")), false);
+});
+
+test("problemasDeFichas: una ficha comodín con facturas de varias cédulas no recibe sugerencia", () => {
+  const m = problemasDeFichas([ficha("PROV-T1"), ficha("PROV-T2", { cedula: "3101000009" })], [
+    { proveedor: "PROV-T1", cedula: "3101000001", facturas: 1 },
+    { proveedor: "PROV-T1", cedula: "3101000002", facturas: 1 },
+    { proveedor: "PROV-T2", cedula: "3101000003", facturas: 2 },
+    { proveedor: "PROV-T2", cedula: "3101000004", facturas: 2 },
+  ]);
+  assert.equal(m.get("PROV-T1")![0].sugerencia, undefined);
+  assert.equal(m.has("PROV-T2"), false);
+});
+
+test("problemasDeFichas: la cédula de BC distinta a la de sus facturas se marca con la que va", () => {
+  const m = problemasDeFichas([ficha("PROV-T1", { cedula: "310100001" })], [{ proveedor: "PROV-T1", cedula: "3-101-000001", facturas: 20 }]);
+  const p = m.get("PROV-T1")!.find((x) => x.clave === "cedulaFacturas")!;
+  assert.equal(p.sugerencia, "3101000001");
+  assert.match(p.texto, /Sus 20 facturas del correo vienen con la 3-101-000001/);
+});
+
+test("problemasDeFichas: cédula repetida entre fichas activas; la bloqueada no cuenta ni aparece", () => {
+  const m = problemasDeFichas([
+    ficha("PROV-T1", { cedula: "3101000001" }),
+    ficha("PROV-T2", { cedula: "3-101-000001" }),
+    ficha("PROV-T3", { cedula: "3101000002" }),
+    ficha("PROV-T4", { cedula: "3101000002", bloqueado: "All" }),
+  ]);
+  assert.deepEqual(claves(m, "PROV-T1"), ["cedulaRepetida"]);
+  assert.match(m.get("PROV-T1")![0].texto, /PROV-T2/);
+  assert.equal(m.has("PROV-T3"), false);
+  assert.equal(m.has("PROV-T4"), false);
+});
+
+test("problemasDeFichas: cédula sin forma, salvo que el tipo diga extranjero", () => {
+  const m = problemasDeFichas([
+    ficha("PROV-T1", { cedula: "12345678" }),
+    ficha("PROV-T2", { cedula: "B00000000", tipoId: "Extranjero no domiciliado" }),
+  ]);
+  assert.deepEqual(claves(m, "PROV-T1"), ["cedulaRara"]);
+  assert.equal(m.has("PROV-T2"), false);
+});
+
+test("problemasDeFichas: el tipo de identificación no calza con la forma de la cédula", () => {
+  const m = problemasDeFichas([ficha("PROV-T1", { cedula: "100000000001", tipoId: "Cédula Física" })]);
+  assert.deepEqual(claves(m, "PROV-T1"), ["tipoNoCalza"]);
+  assert.match(m.get("PROV-T1")![0].texto, /DIMEX/);
+});
+
+test("problemasDeFichas: el nombre trae otra cédula", () => {
+  const m = problemasDeFichas([ficha("PROV-T1", { nombre: "Prueba S.A. 3-101-000009", cedula: "3101000001" })]);
+  assert.deepEqual(claves(m, "PROV-T1"), ["nombreCedula"]);
 });
