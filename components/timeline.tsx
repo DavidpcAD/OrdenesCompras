@@ -46,6 +46,8 @@ const LABEL: Record<string, string> = {
   pdf_proveedor: "PDF bajado para el proveedor",
   enviada_proveedor: "Marcada como enviada al proveedor",
   envio_deshecho: "Se quitó la marca de enviada",
+  adjunto_agregado: "Archivo adjuntado",
+  adjunto_quitado: "Se quitó un adjunto",
 };
 
 // Etiqueta contextual: el mismo tipo de movimiento se lee distinto según
