@@ -4,10 +4,10 @@ import { facturasYProveedoresDeBc } from "@/lib/bc-facturas-cache";
 import { bcNotasCreditoCompra, type BcNotaCreditoCompra } from "@/lib/bc";
 import { facturasAnuladas, facturasParaCotejo } from "@/lib/enlace-factura";
 import { cruzar, type Comprobante } from "@/lib/cruce-correo-bc";
-import { estadoBuzon, leerBuzon } from "@/lib/graph-buzon";
+import { estadoBuzon } from "@/lib/graph-buzon";
+import { leerYGuardarBuzon, soltarCorridaDelBuzon, tomarCorridaDelBuzon } from "@/lib/lectura-buzon";
 import {
-  tablaCorreoExiste, FALTA_TABLA, guardarComprobantes, pendientesDeCotejo,
-  guardarCotejo, leerSincronizacion, guardarSincronizacion, marcarRechazadas,
+  tablaCorreoExiste, FALTA_TABLA, pendientesDeCotejo, guardarCotejo,
   bcNumerosRetenidos, type ResultadoCotejo,
 } from "@/lib/repo-facturas-correo";
 
@@ -27,10 +27,9 @@ export const dynamic = "force-dynamic";
 //   4. Anota cuáles aparecieron y CUÁNDO, que es lo que contesta "¿ya se registró?".
 //
 // Corre sola: la llama la pantalla al abrirse y cada pocos minutos mientras está
-// abierta. Es idempotente, así que llamarla de más no hace daño.
-//
-// Se relee con traslape de 10 minutos a propósito: un correo que entra mientras corre
-// la sincronización se perdería si el marcador avanzara al filo del último leído.
+// abierta. Es idempotente, así que llamarla de más no hace daño. Los pasos 1 y 2
+// viven en lib/lectura-buzon.ts, porque el servidor también los corre por su cuenta
+// (sin el cotejo) para que el correo esté al día aunque nadie abra la pantalla.
 //
 // RESPONDE EN CHORRO (NDJSON, una línea por avance) y no de un solo golpe al final.
 // La corrida se toma su tiempo —abre adjuntos uno a uno y baja miles de facturas— y
@@ -39,28 +38,9 @@ export const dynamic = "force-dynamic";
 // resultado con `fin: true`. Si algo se traga el chorro, igual llega esa última línea
 // y la pantalla funciona: el avance se pierde, el resultado no.
 
-const TRASLAPE_MIN = 10;
-
-// ── UNA REVISIÓN A LA VEZ ───────────────────────────────────────────────────
-//
-// Microsoft no deja más de cuatro peticiones simultáneas por app y por buzón, y esta
-// ruta abre adjuntos en lote. Dos corridas encimadas se pasan del tope solas y Graph
-// contesta 429 `ApplicationThrottled` —pasó el 5 de octubre de 2026—.
-//
-// Encimarse es fácil: la pantalla revisa sola cada 3 minutos POR PESTAÑA, así que dos
-// pestañas abiertas —o dos personas en Auditoría— ya son dos corridas, y una corrida
-// lenta alcanza a la siguiente.
-//
-// La segunda no espera ni falla: se cierra limpia y la pantalla recarga la lista, que
-// es lo único que iba a conseguir de todos modos.
-//
-// OJO: el candado es de ESTE proceso. Si Azure levanta más de una instancia, cada una
-// tiene el suyo — alcanza para lo que de verdad pasa (varias pestañas contra la misma
-// instancia) y no pretende ser un candado distribuido. Y vence solo: una corrida que
-// se quede colgada en un socket no puede dejar la auditoría muerta para siempre.
-const CORRIDA_MAX_MIN = 15;
-let corriendoDesde: number | null = null;
-const hayCorrida = () => corriendoDesde !== null && Date.now() - corriendoDesde < CORRIDA_MAX_MIN * 60_000;
+// UNA REVISIÓN A LA VEZ: la segunda no espera ni falla, se cierra limpia y la
+// pantalla recarga la lista, que es lo único que iba a conseguir de todos modos. El
+// candado es el mismo que usa la lectura sola del servidor: ver lib/lectura-buzon.ts.
 
 export async function POST() {
   const sinSesion = await exigirSesion();
@@ -77,7 +57,7 @@ export async function POST() {
       const emitir = (o: unknown) => {
         try { controller.enqueue(enc.encode(JSON.stringify(o) + "\n")); } catch { /* cliente se fue */ }
       };
-      if (hayCorrida()) {
+      if (!tomarCorridaDelBuzon()) {
         emitir({
           fin: true, ok: true, buzon, yaCorriendo: true,
           correo: { leidos: 0, nuevos: 0, rechazadas: 0, error: null },
@@ -86,13 +66,12 @@ export async function POST() {
         controller.close();
         return;
       }
-      corriendoDesde = Date.now();
       try {
         await correr(buzon, emitir);
       } catch (e: any) {
         emitir({ fin: true, ok: false, buzon, correo: { leidos: 0, nuevos: 0, rechazadas: 0, error: e?.message ?? "Falló la sincronización." }, cotejo: { cotejados: 0, aparecieron: 0, error: null } });
       } finally {
-        corriendoDesde = null;
+        soltarCorridaDelBuzon();
         controller.close();
       }
     },
@@ -110,34 +89,10 @@ export async function POST() {
 }
 
 async function correr(buzon: ReturnType<typeof estadoBuzon>, emitir: (o: unknown) => void) {
-  let leidos = 0, nuevos = 0, rechazadas = 0, errorCorreo: string | null = null;
-
   // --- 1 y 2: el buzón --------------------------------------------------------
+  let leidos = 0, nuevos = 0, rechazadas = 0, errorCorreo: string | null = null;
   if (buzon.listo) {
-    try {
-      emitir({ fase: "correo", hechos: 0, total: 0 });
-      const sync = await leerSincronizacion();
-      const desde = sync?.marcador ? conTraslape(sync.marcador) : null;
-      const r = await leerBuzon(desde, (p) => emitir({ fase: "correo", ...p }));
-      leidos = r.leidos;
-      const entradas = r.correos.flatMap((c) =>
-        c.comprobantes.map((comprobante) => ({
-          comprobante, fechaCorreo: c.recibido, webLink: c.webLink, remitente: c.remitente,
-        })),
-      );
-      nuevos = await guardarComprobantes(entradas, (h, t) => emitir({ fase: "guardando", hechos: h, total: t }));
-      // Y DESPUÉS de guardar, los rechazos: el acuse suele venir en el mismo correo
-      // que la factura, así que la fila tiene que existir para poder marcarla. Las
-      // que no estén todavía no pasa nada — se marcan cuando el acuse se relea, y si
-      // no, la factura rechazada igual nunca aparece en BC y queda a la vista.
-      const rechazos = r.correos.flatMap((c) =>
-        c.acuses.filter((a) => a.estado === "rechazado").map((a) => ({ clave: a.clave, detalle: a.detalle })));
-      rechazadas = await marcarRechazadas(rechazos);
-      await guardarSincronizacion({ marcador: r.masNuevo, error: null, leidos, nuevos });
-    } catch (e: any) {
-      errorCorreo = e?.message ?? "No se pudo leer el buzón.";
-      await guardarSincronizacion({ error: errorCorreo }).catch(() => {});
-    }
+    ({ leidos, nuevos, rechazadas, error: errorCorreo } = await leerYGuardarBuzon(emitir));
   }
 
   // --- 3 y 4: el cotejo contra BC --------------------------------------------
@@ -202,12 +157,6 @@ async function correr(buzon: ReturnType<typeof estadoBuzon>, emitir: (o: unknown
     correo: { leidos, nuevos, rechazadas, error: errorCorreo },
     cotejo: { cotejados, aparecieron, error: errorBc },
   });
-}
-
-function conTraslape(iso: string): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return iso;
-  return new Date(t - TRASLAPE_MIN * 60_000).toISOString();
 }
 
 function corre(iso: string, dias: number): string {
