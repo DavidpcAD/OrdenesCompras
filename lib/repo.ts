@@ -263,6 +263,15 @@ async function devolucionesDeSolicitudes(rango?: RangoIds | null): Promise<Map<s
   return out;
 }
 
+// PARALELO_TRAS_ENCABEZADO. Las tres listas del bootstrap (solicitudes, órdenes,
+// recepciones) leen primero el encabezado —de ahí sale el rango de ids del lote— y
+// después todo lo demás: líneas, unidades de compra, bitácora, fotos. Eso "demás" no
+// depende entre sí, pero iba en fila: cuatro viajes seguidos a la base, que en
+// producción (la app en East US 2, la base en South Central US) se sumaban en cada
+// rearmado. Y el rearmado no es solo el refresco de fondo: cada guardar, aprobar o
+// recibir espera uno completo antes de soltar el botón (ver lib/store.tsx). Medido
+// el 8 dic 2026: 2,2–2,9 s por rearmado en producción con 5,8 MB de historia.
+// Ahora es encabezado → todo lo demás JUNTO. Lo que se lee es lo mismo.
 export async function listPedidos(lote?: Lote): Promise<Pedido[]> {
   await ensureEstados();
   const pool = await getPool();
@@ -276,12 +285,17 @@ export async function listPedidos(lote?: Lote): Promise<Pedido[]> {
   // viajaban desde SQL, se agrupaban en memoria y se tiraban sin que nadie las leyera.
   const dReq = pedir(pool);
   const dRango = filtroRango(dReq, rango, "det.idPedidoCompra");
-  const d = await dReq.query(`SELECT * FROM dbo.PedidoCompraDet det
+  // Las líneas, las unidades y las devoluciones dependen solo del encabezado: salen
+  // JUNTAS (ver PARALELO_TRAS_ENCABEZADO).
+  const [d, unidades, devoluciones] = await Promise.all([
+    dReq.query(`SELECT * FROM dbo.PedidoCompraDet det
       WHERE EXISTS (SELECT 1 FROM dbo.PedidoCompra p
                     WHERE p.idPedidoCompra = det.idPedidoCompra AND p.esEliminada = 0)${dRango}
-      ORDER BY idPedidoCompraDet`);
+      ORDER BY idPedidoCompraDet`),
+    mapaUnidades(),
+    devolucionesDeSolicitudes(rango),
+  ]);
   const porPedido = porCabecera(d.recordset, "idPedidoCompra");
-  const [unidades, devoluciones] = await Promise.all([mapaUnidades(), devolucionesDeSolicitudes(rango)]);
   return h.recordset.map((p) => mapPedido(p, porPedido.get(p.idPedidoCompra) ?? [], unidades, devoluciones));
 }
 
@@ -1317,18 +1331,21 @@ export async function listOrdenes(lote?: Lote): Promise<Orden[]> {
   // más porque EXISTS no puede multiplicar filas si algún día hay un duplicado.
   const dReq = pedir(pool);
   const dRango = filtroRango(dReq, rango, "det.idOrdenCompra");
-  const d = await dReq.query(`SELECT det.*, pc.pedidoNo AS pedidoNumero, ${SQL_OBRA_SOLICITUD}
+  const rechazadas = h.recordset.filter((o) => codigoDeId(o.idEstado) === "rechazado").map((o) => o.idOrdenCompra as number);
+  // Ver PARALELO_TRAS_ENCABEZADO: eran cuatro viajes en fila.
+  const [d, motivos, unidades, sellos] = await Promise.all([
+    dReq.query(`SELECT det.*, pc.pedidoNo AS pedidoNumero, ${SQL_OBRA_SOLICITUD}
       FROM dbo.OrdenCompraDet det
       LEFT JOIN dbo.PedidoCompraDet pcd ON pcd.idPedidoCompraDet = det.idPedidoCompraDet
       LEFT JOIN dbo.PedidoCompra pc ON pc.idPedidoCompra = pcd.idPedidoCompra
       WHERE EXISTS (SELECT 1 FROM dbo.OrdenCompra o
                     WHERE o.idOrdenCompra = det.idOrdenCompra AND o.esEliminada = 0)${dRango}
-      ORDER BY det.idOrdenCompraDet`);
-  const rechazadas = h.recordset.filter((o) => codigoDeId(o.idEstado) === "rechazado").map((o) => o.idOrdenCompra as number);
-  const motivos = await motivosRechazo(rechazadas);
+      ORDER BY det.idOrdenCompraDet`),
+    motivosRechazo(rechazadas),
+    mapaUnidades(),
+    sellosDeOrdenes(undefined, rango),
+  ]);
   const porOrden = porCabecera(d.recordset, "idOrdenCompra");
-  const unidades = await mapaUnidades();
-  const sellos = await sellosDeOrdenes(undefined, rango);
   return h.recordset.map((o) => mapOrden(
     o,
     porOrden.get(o.idOrdenCompra) ?? [],
@@ -3032,13 +3049,16 @@ export async function listRecepciones(lote?: Lote): Promise<Recepcion[]> {
   // Ídem: solo las líneas de recepciones vivas (ver listPedidos).
   const dReq = pedir(pool);
   const dRango = filtroRango(dReq, rango, "det.idRecepcionCompra");
-  const d = await dReq.query(`SELECT * FROM dbo.RecepcionCompraDet det
+  // Ver PARALELO_TRAS_ENCABEZADO. Si la migración de fotos no está corrida, las
+  // fotos vienen como un mapa vacío.
+  const [d, fotos] = await Promise.all([
+    dReq.query(`SELECT * FROM dbo.RecepcionCompraDet det
       WHERE EXISTS (SELECT 1 FROM dbo.RecepcionCompra r
                     WHERE r.idRecepcionCompra = det.idRecepcionCompra AND r.esEliminada = 0)${dRango}
-      ORDER BY idRecepcionCompraDet`);
+      ORDER BY idRecepcionCompraDet`),
+    fotosPorRecepcion(rango).catch(() => new Map<number, RecepcionFoto[]>()),
+  ]);
   const porRecepcion = porCabecera(d.recordset, "idRecepcionCompra");
-  // Si la migración de fotos no está corrida, esto devuelve un mapa vacío.
-  const fotos = await fotosPorRecepcion(rango).catch(() => new Map<number, RecepcionFoto[]>());
   return h.recordset.map((r): Recepcion => {
     // Sin la migración corrida la columna no viene en el SELECT * y esto queda
     // en undefined: la pantalla simplemente no muestra el N.º de BC.
