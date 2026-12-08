@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Badge, Button, Card, Checkbox, EmptyState, Field, Modal, Select, Textarea, useToast, QtyRing, Skeleton } from "@/components/ui";
 import { IconWarning } from "@/components/icons";
 import { Timeline } from "@/components/timeline";
+import { AdjuntosSolicitud } from "@/components/adjuntos-solicitud";
 import { useStore } from "@/lib/store";
 import { useVolver } from "@/lib/use-volver";
 import { useVariantes } from "@/lib/use-variantes";
@@ -496,6 +497,8 @@ export default function ProveeduriaPedidoDetallePage() {
             </table>
           </div>
         </Card>
+
+        <AdjuntosSolicitud pedidoId={pedido.id} />
 
         <h3 className="ds-subtitle mt-6" style={{ marginBottom: 12 }}>Historial</h3>
         <Card><Timeline entidad="pedido" idEntidad={pedido.id} traza /></Card>
