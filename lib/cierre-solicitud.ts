@@ -37,7 +37,6 @@
 // campo hace doble oficio (comentario del ingeniero + motivos internos), así que el
 // prefijo es lo que permite separarlos después.
 export const PREFIJO_CIERRE = "⛔ Cerrada:";
-export const PREFIJO_DEVOLUCION = "↩";
 
 // Los símbolos con los que arranca un encabezado INTERNO de la nota. Todo lo que
 // empiece con uno de estos es para nosotros, no para el proveedor.

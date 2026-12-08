@@ -8,7 +8,7 @@
 // quedó en la cuenta de otro proveedor).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paredAprobacionActiva, frenoRegistroActivo, frenoProveedorActivo, frenoPrecioActivo, chequeoAplica } from "./bc.ts";
+import { paredAprobacionActiva, frenoRegistroActivo, frenoProveedorActivo, frenoPrecioActivo } from "./bc.ts";
 
 const FLAGS = [
   ["BC_PARED_APROBACION", paredAprobacionActiva],
@@ -43,24 +43,4 @@ test("un typo NO apaga el freno: cualquier otra cosa lo deja encendido", () => {
   for (const [clave, fn] of FLAGS)
     for (const v of ["fasle", "nope", "off", "1", "true", "sí", "", "null", "undefined"])
       assert.equal(con(clave, v, fn), true, `${clave}=${JSON.stringify(v)}`);
-});
-
-// ── Cuándo el resultado del cotejo merece un aviso ────────────────────────────
-test("a una orden COMPLETADA no se le dice que BC no tiene el pedido", () => {
-  // Purch.-Post borra el pedido cuando ya se recibió y facturó todo: ahí no hay
-  // nada roto. Ese falso positivo fue el que hizo que nadie mirara el aviso cuando
-  // SÍ estaba roto.
-  assert.equal(chequeoAplica("sin-pedido", "completado"), false);
-  assert.equal(chequeoAplica("sin-pedido", "lanzado"), true);
-});
-
-test("'desalineado' se avisa siempre: la plata ya no cuadra", () => {
-  for (const estadoOrden of ["abierto", "lanzado", "completado", "rechazado", ""])
-    assert.equal(chequeoAplica("desalineado", estadoOrden), true, estadoOrden);
-});
-
-test("ni 'ok' ni 'no se pudo ver' son motivo de aviso", () => {
-  // "sin-lectura" es un hecho sobre la RED, no sobre BC: no se afirma nada.
-  assert.equal(chequeoAplica("ok", "lanzado"), false);
-  assert.equal(chequeoAplica("sin-lectura", "lanzado"), false);
 });

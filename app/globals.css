@@ -142,10 +142,7 @@
    dejaba el texto negro encima, contrastando 2,05:1. */
 :root[data-theme="dark"] .ds-btn--green:not([disabled]),
 :root[data-theme="dark"] .app-nav__item.is-active,
-:root[data-theme="dark"] .topnav__item.is-active,
-:root[data-theme="dark"] .seg-mini button.is-active,
-:root[data-theme="dark"] .dt-hpill__filter.is-active,
-:root[data-theme="dark"] .topbar__link.is-active { color: var(--ds-color-black); }
+:root[data-theme="dark"] .dt-hpill__filter.is-active { color: var(--ds-color-black); }
 /* Segmento activo: en claro era blanco sobre riel gris; en oscuro lo elevamos
    sobre el riel (gris-200 > gris-100) con texto claro. */
 :root[data-theme="dark"] .segmented__btn.is-active { background: var(--ds-color-gray-200); color: var(--ds-text); }
@@ -443,12 +440,6 @@ h1, h2, h3, h4, p { margin: 0; }
 /* La fila cuyo panel está abierto (Facturas en revisión): se sabe de cuál es. */
 .ds-table tbody tr.is-panel > td { background: color-mix(in srgb, var(--ds-color-green-100) 14%, var(--ds-tint-base)); }
 .ds-table tbody tr.row-pending td { background: color-mix(in srgb, var(--ds-color-red-100) 8%, var(--ds-tint-base)); }
-/* Solicitudes en borrador (sin enviar): acento amarillo + tinte para que se noten */
-.ds-table tbody tr.row-borrador td { background: color-mix(in srgb, var(--ds-color-yellow) 10%, var(--ds-tint-base)); }
-.ds-table tbody tr.row-borrador td:first-child { font-weight: var(--ds-font-weight-semibold); }
-.ds-table tbody tr.row-borrador.is-clickable:hover td { background: color-mix(in srgb, var(--ds-color-yellow) 18%, var(--ds-tint-base)); }
-.ds-card.row-borrador { background: color-mix(in srgb, var(--ds-color-yellow) 10%, var(--ds-tint-base)); }
-
 /* LA FILA A LA QUE SE VUELVE. Al regresar de un detalle, la tabla se corre hasta la
    última fila abierta y la resalta un momento: en una lista de 200 órdenes, "en qué
    iba" es tan importante como la página. Se apaga sola a los 2 s (clase `is-vuelta`). */
@@ -554,11 +545,6 @@ td.ds-col-fija {
 .ds-pending-text { color: var(--ds-text-danger); font-weight: var(--ds-font-weight-semibold); }
 
 /* Alta rápida de líneas (Ingeniería · nueva solicitud) */
-.qa-row { display: grid; grid-template-columns: 1fr 120px auto; gap: var(--ds-space-3); align-items: end; }
-.qa-row--obra { grid-template-columns: 1fr 240px 120px auto; }
-@media (max-width: 640px) { .qa-row--obra { grid-template-columns: 1fr; } }
-.qa-field { display: flex; flex-direction: column; gap: 4px; }
-.qa-field > label { font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-500); font-weight: var(--ds-font-weight-semibold); }
 .combo { position: relative; }
 .combo__icon { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: var(--ds-color-gray-400); pointer-events: none; display: inline-flex; z-index: 1; }
 .combo .ds-form-field__input.combo__input { padding-left: 42px; padding-right: 40px; }
@@ -580,19 +566,10 @@ td.ds-col-fija {
 /* Encabezado de grupo dentro del menú */
 .combo__group { padding: 10px 12px 5px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ds-color-gray-400); }
 .combo__group-wrap + .combo__group-wrap .combo__group { margin-top: 4px; border-top: 1px solid var(--ds-color-gray-100); }
-/* Fila rica: nombre + meta a la izquierda, badge a la derecha */
-.combo__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; }
-.combo__row-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.combo__row-main > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.combo__tag { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
-.combo__tag--bodega { background: color-mix(in srgb, var(--ds-color-yellow) 26%, var(--ds-tint-base)); color: var(--ds-color-black-100); }
-.combo__tag--general { background: color-mix(in srgb, var(--ds-color-green-100) 22%, var(--ds-tint-base)); color: var(--ds-color-green-200); }
 .combo__empty { padding: 10px 12px; color: var(--ds-color-gray-400); font-size: var(--ds-font-size-body-sm); }
 .combo__more { padding: 7px 12px; color: var(--ds-color-gray-400); font-size: 11px; border-top: 1px solid var(--ds-color-gray-100); position: sticky; bottom: 0; background: var(--ds-surface); }
 
 /* Caja del área de agregar materiales (obra + quick-add) */
-.qa-box { margin-top: 4px; padding: 14px; border: 1px solid var(--ds-color-gray-100); border-radius: 14px; background: var(--ds-surface); }
-@media (max-width: 640px) { .qa-row { grid-template-columns: 1fr; } }
 
 /* Detalle expandible de una factura (proveeduría) */
 .fac-det { margin: 2px 0 6px; background: var(--ds-surface); border: 1px solid var(--ds-color-gray-100); border-radius: var(--ds-radius-lg); box-shadow: var(--ds-shadow-01); overflow: hidden; }
@@ -693,19 +670,7 @@ td.ds-col-fija {
    el halo translúcido de box-shadow no existe en el sistema. */
 .ds-cell-input:focus { border-color: var(--ds-color-green-100); outline: 2px solid var(--ds-color-green-100); outline-offset: 1px; }
 
-/* ── Filtro por columna: botón + popover (buscador + checkboxes) ── */
-.dt-filter-btn {
-  display: inline-flex; align-items: center; gap: 5px; width: 100%; justify-content: flex-start;
-  border: 2px solid var(--ds-color-gray-200); background: var(--ds-surface);
-  border-radius: var(--ds-radius-md); padding: 5px 8px; cursor: pointer;
-  font-family: inherit; font-size: var(--ds-font-size-label); color: var(--ds-color-gray-400);
-  white-space: nowrap; transition: border-color .12s, color .12s, background .12s;
-}
-.dt-filter-btn:hover { border-color: var(--ds-color-green-100); color: var(--ds-text); }
-.dt-filter-btn__ico { display: inline-flex; color: currentColor; }
-.dt-filter-btn.is-active { border-color: var(--ds-color-green-200); color: var(--ds-text); background: color-mix(in srgb, var(--ds-color-green-100) 14%, var(--ds-tint-base)); font-weight: var(--ds-font-weight-semibold); }
-.dt-filter-btn.is-open { border-width: 2px; border-color: var(--ds-color-green-200); }
-
+/* ── Filtro por columna: popover (buscador + checkboxes) ── */
 .dt-filter-scrim { position: fixed; inset: 0; z-index: 60; background: transparent; }
 .dt-filter-pop {
   position: fixed; z-index: 61; width: 300px; display: flex; flex-direction: column; gap: 8px;
@@ -813,13 +778,7 @@ td.ds-col-fija {
 .dt-exp-btn.is-open svg { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .dt-exp-btn svg { transition: none; } }
 
-/* Botón Exportar del toolbar (a la derecha) + chips CSV/PDF del menú. */
-.dt-export-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 18px; border-radius: var(--ds-radius-xl); border: 0; background: var(--ds-surface); color: var(--ds-text); font: inherit; font-size: var(--ds-font-size-body-sm); font-weight: var(--ds-font-weight-semibold); cursor: pointer; box-shadow: var(--ds-shadow-01); transition: color .12s ease, transform .06s ease; }
-.dt-export-btn svg { color: var(--ds-color-green-200); }
-/* Abierto = borde negro de 2 px y sin sombra, igual que `formField --active`. */
-.dt-export-btn:hover { color: var(--ds-color-gray-500); }
-.dt-export-btn.is-open { border: 2px solid var(--ds-text); box-shadow: none; }
-.dt-export-btn:active { transform: translateY(1px); }
+/* Chips CSV/PDF del menú Exportar del toolbar. */
 .dt-export-ic { display: inline-grid; place-items: center; width: 42px; height: 24px; flex-shrink: 0; border-radius: 6px; background: var(--ds-color-black); color: var(--ds-color-white); font-size: 10px; font-weight: 700; letter-spacing: .5px; }
 /* Fila marcada para incluir en la orden (armador por línea). */
 .ds-table tr.dt-row-incluida > td { background: color-mix(in srgb, var(--ds-color-green-100) 12%, var(--ds-tint-base)); }
@@ -1027,16 +986,7 @@ td.ds-col-fija {
   min-height: 64px; box-sizing: border-box;
   padding: var(--ds-space-3) var(--ds-space-6);
 }
-.topbar__brand { display: flex; align-items: center; gap: var(--ds-space-3); font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-subtitle); }
 .topbar__logo { width: 32px; height: 32px; border-radius: var(--ds-radius-md); background: var(--ds-color-green-100); display: grid; place-items: center; font-weight: 700; color: var(--ds-color-black); }
-.topbar__nav { display: flex; gap: var(--ds-space-1); margin-left: var(--ds-space-4); }
-.topbar__link {
-  padding: var(--ds-space-2) var(--ds-space-4); border-radius: var(--ds-radius-lg);
-  color: var(--ds-color-gray-500); font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-label);
-  transition: background-color .12s ease, color .12s ease;
-}
-.topbar__link:hover { background: var(--ds-color-gray-100); color: var(--ds-text); }
-.topbar__link.is-active { background: var(--ds-color-green-100); color: var(--ds-color-black); }
 .topbar__spacer { flex: 1; }
 .topbar__user { display: flex; align-items: center; gap: var(--ds-space-3); }
 .topbar__avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--ds-color-gray-200); display: grid; place-items: center; font-weight: 600; color: var(--ds-color-gray-500); }
@@ -1148,7 +1098,6 @@ td.ds-col-fija {
 }
 /* DS: el hover solo cambia el color del borde; la sombra no se mueve. */
 .role-option:hover { border-color: var(--ds-color-gray-300); }
-.role-option.is-selected { border-color: var(--ds-color-green-100); }
 .role-option__icon { width: 48px; height: 48px; border-radius: var(--ds-radius-md); display: grid; place-items: center; font-size: 22px; flex-shrink: 0; }
 .role-option__title { font-weight: var(--ds-font-weight-semibold); }
 .role-option__desc { color: var(--ds-color-gray-400); font-size: var(--ds-font-size-body-sm); }
@@ -1389,27 +1338,9 @@ td.ds-col-fija {
 .filter-chip.is-active { background: var(--ds-color-black); border-color: var(--ds-color-black); color: var(--ds-color-white); }
 .filter-chip__count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--ds-color-gray-500) 14%, transparent); font-size: var(--ds-font-size-body-sm); font-weight: var(--ds-font-weight-semibold); color: inherit; }
 .filter-chip.is-active .filter-chip__count { background: color-mix(in srgb, var(--ds-color-white) 22%, transparent); color: var(--ds-color-white); }
-/* navegación de rol (espejo de .ds-nav del DS: activo = verde-100 + texto negro) */
-.topnav { display: flex; align-items: center; gap: var(--ds-space-1); }
-.topnav__item {
-  display: inline-flex; align-items: center; gap: var(--ds-space-2);
-  padding: var(--ds-space-2) var(--ds-space-3); border: 0; background: transparent;
-  border-radius: var(--ds-radius-lg); color: var(--ds-color-gray-500);
-  font-family: inherit; font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-label);
-  white-space: nowrap; cursor: pointer; transition: background-color .12s ease, color .12s ease;
-}
-.topnav__item svg { flex-shrink: 0; }
-.topnav__item:hover { background: var(--ds-color-gray-100); color: var(--ds-text); }
-.topnav__item.is-active { background: var(--ds-color-green-100); color: var(--ds-text); }
-/* mismo alto para todas las pestañas (activa o no) */
-.topnav__item { min-height: 40px; }
-/* Salir: botón con ícono al final del topbar */
-.topbar__salir { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: var(--ds-space-2) var(--ds-space-3); color: var(--ds-color-gray-500); font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-label); }
-.topbar__salir:hover { background: var(--ds-color-gray-100); color: var(--ds-text-danger); }
 /* Identidad: avatar DENTRO del pill "Nombre · Rol" */
 .topbar__identity { display: inline-flex; align-items: center; gap: var(--ds-space-2); height: 40px; padding: 0 var(--ds-space-4) 0 5px; border-radius: 999px; color: var(--ds-text); font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-label); white-space: nowrap; }
 .topbar__identity .topbar__avatar { width: 30px; height: 30px; background: var(--ds-surface); color: var(--ds-color-gray-500); font-size: var(--ds-font-size-body-sm); }
-.topbar__tabs { margin-left: var(--ds-space-4); }
 /* FABs (botones flotantes) — reusan .ds-btn del DS para consistencia total.
    fab--menu: círculo negro arriba-izq, SOLO móvil (en desktop está el riel).
    fab--action: acción principal del rol abajo-der (debajo de la barra de acciones). */
@@ -1485,8 +1416,6 @@ td.ds-col-fija {
 .app-nav__item.is-active { background: var(--ds-color-green-100); color: var(--ds-text); }
 .app-nav__item.is-active:hover { background: var(--ds-color-green-100); color: var(--ds-text); }
 .app-nav__label { overflow: hidden; white-space: nowrap; max-width: 0; opacity: 0; transition: max-width .26s cubic-bezier(.34, 1.2, .5, 1), opacity .18s ease; }
-.app-nav__salir { margin-top: auto; }
-.app-nav__salir:hover { background: color-mix(in srgb, var(--ds-color-red-100) 20%, transparent); color: var(--ds-color-red-100); }
 
 /* Rótulo de sección (tipo referencia): "MENÚ" en mayúsculas, solo al expandir. */
 .app-nav__section {
@@ -1594,8 +1523,6 @@ td.ds-col-fija {
   .app-shell.nav-open .app-nav-overlay { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .5); animation: fade .18s ease; }
   .topbar { padding-left: 84px; }
 }
-/* la acción primaria no lleva la sombra pesada del botón; queda como acción compacta */
-.topbar__action { box-shadow: var(--ds-shadow-01); }
 /* En pantallas angostas la nav baja a una segunda fila (con scroll si hace falta),
    en vez de ocultarse. Así siempre se puede ver y seleccionar. */
 @media (max-width: 760px) {
@@ -1605,11 +1532,6 @@ td.ds-col-fija {
   .topbar__user { margin-left: auto; gap: var(--ds-space-2); }
   .topbar__identity { height: 36px; padding: 0 var(--ds-space-3) 0 4px; font-size: var(--ds-font-size-body-sm); }
   .topbar__identity .topbar__avatar { width: 28px; height: 28px; }
-  /* "Salir" solo ícono en móvil para no recargar la fila. */
-  .topbar__salir span { display: none; }
-  .topbar__salir { padding: var(--ds-space-2); }
-  .topbar__tabs { order: 10; width: 100%; margin-left: 0; overflow-x: auto; }
-  .topbar__tabs.topnav { width: max-content; min-width: 100%; }
 }
 
 /* master-detail (pedidos | líneas)
@@ -1727,7 +1649,6 @@ td.ds-col-fija {
 .md-qty__max { white-space: nowrap; }
 
 /* misc */
-.divider { height: 1px; background: var(--ds-color-gray-100); border: 0; margin: var(--ds-space-5) 0; }
 .empty { text-align: center; color: var(--ds-color-gray-400); padding: var(--ds-space-10); }
 /* Variante compacta para celdas de tabla (el padding grande del default no va ahí). */
 .empty--compact { padding: var(--ds-space-5) 0; }
@@ -1807,7 +1728,7 @@ td.ds-col-fija {
    (teclado), no molesta con el mouse. */
 .icon-btn:focus-visible, .app-nav__item:focus-visible, .app-nav__burger:focus-visible,
 .app-nav__close:focus-visible, .notif-bell:focus-visible, .segmented__btn:focus-visible,
-.filter-chip:focus-visible, .topnav__item:focus-visible,
+.filter-chip:focus-visible,
 .dt-hpill__label:focus-visible, .dt-hpill__filter:focus-visible, .dt-filter-row:focus-visible,
 .ds-cbx:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--ds-color-green-100) 60%, transparent); outline-offset: 2px;
@@ -1963,7 +1884,6 @@ td.ds-col-fija {
   /* Número KPI: escala al viewport para caber en la tarjeta angosta (el separador
      de miles es NBSP y no rompe solo; overflow-wrap evita que se corte). */
   .tile__value { font-size: clamp(16px, 4.5vw, 24px); overflow-wrap: anywhere; }
-  .topbar__nav { display: none; }
   .page { padding: var(--ds-space-6) var(--ds-space-4) 64px; }
   /* Evitar el overflow horizontal en móvil: el contenido ocupa el ANCHO DE LA
      PANTALLA, no el de su contenido. En columna, .app-body debe estirar a sus
@@ -1975,48 +1895,6 @@ td.ds-col-fija {
      Exportar) debe envolver en vez de desbordar a lo ancho. */
   .dt-toolbar .row { flex-wrap: wrap; }
 }
-
-/* ---- Plantillas: panel, tarjetas y filtro mini ---- */
-.tpl-panel { border: 1px solid var(--ds-color-gray-100); border-radius: var(--ds-radius-lg); background: var(--ds-surface); overflow: hidden; }
-.tpl-panel__head {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-2); flex-wrap: wrap;
-  padding: 11px 14px; border-bottom: 1px solid var(--ds-color-gray-100);
-  background: color-mix(in srgb, var(--ds-color-gray-100) 35%, var(--ds-tint-base));
-}
-.tpl-panel__body { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
-/* Disparador tipo select que abre el popup de plantillas */
-.tpl-pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 0 16px; border: 1px solid var(--ds-color-gray-200); border-radius: var(--ds-radius-xl); background: var(--ds-surface); font: inherit; font-size: var(--ds-font-size-body); color: var(--ds-text); cursor: pointer; text-align: left; transition: border-color .12s ease; }
-.tpl-pick:hover { border-color: var(--ds-color-gray-300); }
-.tpl-pick > span:first-child { min-width: 0; }
-/* Fila de opción dentro del popup */
-.tpl-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 11px 14px; border: 1px solid var(--ds-color-gray-100); border-radius: var(--ds-radius-lg); background: var(--ds-surface); font: inherit; cursor: pointer; text-align: left; transition: background-color .12s ease, border-color .12s ease; }
-.tpl-opt:hover { background: color-mix(in srgb, var(--ds-color-green-100) 12%, var(--ds-tint-base)); border-color: var(--ds-color-green-100); }
-.tpl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
-.tpl-card {
-  position: relative; display: flex; flex-direction: column; gap: 3px;
-  padding: 10px 32px 10px 16px;
-  border-radius: var(--ds-radius-md); border: 1px solid var(--ds-color-gray-100); background: var(--ds-surface);
-  cursor: pointer; text-align: left;
-  transition: border-color .12s, background .12s, box-shadow .12s;
-}
-.tpl-card::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--ds-color-gray-200); transition: background .12s; }
-/* DS: sin hover-lift; hover = borde verde + sombra sutil. */
-.tpl-card:hover { border-color: var(--ds-color-green-100); }
-.tpl-card:hover::before { background: var(--ds-color-green-100); }
-.tpl-card.is-active { border-color: var(--ds-color-green-200); background: color-mix(in srgb, var(--ds-color-green-100) 12%, var(--ds-tint-base)); }
-.tpl-card.is-active::before { background: var(--ds-color-green-200); }
-.tpl-card__name { font-weight: var(--ds-font-weight-semibold); font-size: 13px; color: var(--ds-text); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tpl-card__meta { font-size: 11px; color: var(--ds-color-gray-400); }
-.tpl-card__del {
-  position: absolute; top: 6px; right: 6px; width: 20px; height: 20px;
-  border: none; background: transparent; color: var(--ds-color-gray-300); border-radius: 6px;
-  cursor: pointer; line-height: 1; font-size: 15px; display: grid; place-items: center;
-  transition: background .12s, color .12s;
-}
-.tpl-card__del:hover { background: color-mix(in srgb, var(--ds-color-red-100) 16%, var(--ds-tint-base)); color: var(--ds-text-danger); }
-.seg-mini { display: inline-flex; border: 1px solid var(--ds-color-gray-100); border-radius: 8px; overflow: hidden; }
-.seg-mini button { border: none; background: var(--ds-surface); padding: 4px 12px; font-size: 12px; cursor: pointer; color: var(--ds-color-gray-400); }
-.seg-mini button.is-active { background: var(--ds-color-green-100); color: var(--ds-text); font-weight: 600; }
 
 /* ---- Notificaciones (campanita) ---- */
 .notif-bell { position: relative; border: none; background: transparent; cursor: pointer; font-size: 18px; line-height: 1; padding: 4px 6px; border-radius: var(--ds-radius-md); color: var(--ds-color-gray-500); display: grid; place-items: center; transition: background-color .12s ease, color .12s ease; }
@@ -2036,7 +1914,6 @@ td.ds-col-fija {
 .notif-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: 41; width: 360px; max-height: 440px; overflow-y: auto; background: var(--ds-surface); border: 1px solid var(--ds-color-gray-100); border-radius: var(--ds-radius-lg); box-shadow: var(--ds-shadow-03-big); overflow: hidden; }
 .notif-panel__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ds-space-3); padding: var(--ds-space-4) var(--ds-space-4) var(--ds-space-3); position: sticky; top: 0; background: var(--ds-surface); border-bottom: 1px solid var(--ds-color-gray-100); }
 .notif-panel__title { font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-body-md); color: var(--ds-text); }
-.notif-panel__count { font-size: var(--ds-font-size-body-sm); font-weight: var(--ds-font-weight-semibold); color: var(--ds-color-green-200); }
 .notif-panel__mark { border: none; background: transparent; cursor: pointer; font: inherit; font-size: var(--ds-font-size-body-sm); font-weight: var(--ds-font-weight-semibold); color: var(--ds-color-green-200); padding: 4px 8px; border-radius: var(--ds-radius-md); transition: background-color .12s ease; }
 .notif-panel__mark:hover { background: color-mix(in srgb, var(--ds-color-green-100) 18%, var(--ds-tint-base)); }
 /* Abierto desde la campana del riel: sale a la par del riel, pegado abajo (la
@@ -2082,8 +1959,6 @@ td.ds-col-fija {
    caía solo a una segunda fila, descuadrado. Debajo de 1180 px pasa a 3 (el
    porcentaje se lleva la primera fila con dos más) y el breakpoint de móvil de
    `.tiles` lo baja a 2. */
-.tiles--5 { grid-template-columns: repeat(5, 1fr); }
-@media (max-width: 1180px) { .tiles--5 { grid-template-columns: repeat(3, 1fr); } }
 .tiles--6 { grid-template-columns: repeat(6, 1fr); }
 @media (max-width: 1320px) { .tiles--6 { grid-template-columns: repeat(3, 1fr); } }
 /* La pista de "podría ser CFR-…" en la columna Estado. Va en el color del texto y no
@@ -2092,44 +1967,6 @@ td.ds-col-fija {
    (Nada de --ds-color-black-100 acá: ese token no se remapea en oscuro porque solo se
    usa sobre fondos amarillos, y de texto quedaría negro sobre negro.) */
 .bz-pista { color: var(--ds-text); font-weight: var(--ds-font-weight-semibold); }
-
-/* Fila de 3 tiles: 3 en desktop, apila en móvil (evita que se corte el 3º). */
-.tiles-3 { grid-template-columns: repeat(3, 1fr); }
-
-/* =====================  RESUMEN DEL DASHBOARD  =====================
-   Reemplaza la fila de 4 tarjetas planas (pedido / entregado / % / pendiente).
-   Eran cuatro vistas del mismo dato con el mismo peso visual, y ninguna mostraba
-   la relación parte-todo. Acá manda el número accionable (lo que falta), la barra
-   muestra la proporción, y pedido/entregado quedan de referencia. Solo tokens. */
-.dash-resumen { display: flex; flex-direction: column; gap: var(--ds-space-4); }
-.dash-resumen__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ds-space-6); flex-wrap: wrap; }
-.dash-resumen__label { color: var(--ds-color-gray-400); font-size: var(--ds-font-size-label); line-height: var(--ds-line-height-label); }
-/* El número que Angie acciona: el paso más grande de la rampa. */
-.dash-resumen__value { font-size: var(--ds-font-size-heading); line-height: var(--ds-line-height-heading); font-weight: var(--ds-font-weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.dash-resumen__ref { text-align: right; }
-/* La referencia baja un paso: se lee, pero no compite. */
-.dash-resumen__ref-value { font-size: var(--ds-font-size-subtitle); line-height: var(--ds-line-height-subtitle); font-weight: var(--ds-font-weight-semibold); color: var(--ds-color-gray-500); font-variant-numeric: tabular-nums; }
-
-.dash-resumen__track { position: relative; height: 12px; border-radius: 999px; background: var(--ds-color-red-100); overflow: hidden; }
-.dash-resumen__fill { display: block; height: 100%; border-radius: 999px; background: var(--ds-color-green-100); transition: width .3s ease; }
-
-.dash-resumen__legend { display: flex; flex-wrap: wrap; gap: var(--ds-space-2) var(--ds-space-6); font-size: var(--ds-font-size-label); line-height: var(--ds-line-height-label); }
-.dash-resumen__leg { display: inline-flex; align-items: center; gap: var(--ds-space-2); }
-.dash-resumen__leg strong { font-weight: var(--ds-font-weight-semibold); font-variant-numeric: tabular-nums; }
-.dash-resumen__dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-.dash-resumen__dot--done { background: var(--ds-color-green-100); }
-.dash-resumen__dot--pend { background: var(--ds-color-red-100); }
-
-@media (max-width: 760px) {
-  /* En columna: dos montos tabulares de 6 dígitos no caben lado a lado en 390px,
-     se apretaban y "sin IVA" quedaba cortado. Apilados, el pendiente sigue mandando. */
-  .dash-resumen__head { flex-direction: column; gap: var(--ds-space-3); }
-  .dash-resumen__ref { text-align: left; display: flex; align-items: baseline; gap: var(--ds-space-2); flex-wrap: wrap; }
-  .dash-resumen__value { font-size: var(--ds-font-size-subtitle-lg); line-height: var(--ds-line-height-subtitle); }
-  .dash-resumen__ref-value { font-size: var(--ds-font-size-body-md); line-height: var(--ds-line-height-body-md); }
-  .dash-resumen__legend { flex-direction: column; gap: var(--ds-space-2); }
-}
-@media (max-width: 760px) { .tiles-3 { grid-template-columns: 1fr 1fr; } }
 
 /* =====================  PANTALLA "COMPRAS"  =====================
    Solicitudes, Órdenes y Proveedores son tres vistas de UNA tubería (lo que pidió
@@ -2384,71 +2221,6 @@ td.ds-col-fija {
   .ord-grp-head__total { grid-column: 2; justify-self: start; }
 }
 
-/* ---- Dashboard analytics (Ingeniería) ---- */
-.ana-kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--ds-space-4);
-}
-.ana-kpi {
-  position: relative;
-  overflow: hidden;
-  display: flex; flex-direction: column; gap: 4px;
-  border: 2px solid color-mix(in srgb, var(--ds-color-gray-100) 85%, var(--ds-tint-base));
-  font: inherit; width: 100%;
-  transition: border-color .12s ease, transform .06s ease;
-}
-button.ana-kpi { cursor: pointer; }
-button.ana-kpi:active { transform: translateY(1px); }
-.ana-kpi.is-selected {
-  border-width: 2px;
-  border-color: var(--ds-color-green-200);
-}
-.ana-kpi.is-selected::after { background: color-mix(in srgb, var(--ds-color-green-100) 26%, var(--ds-tint-base)); }
-.ana-kpi::after {
-  content: "";
-  position: absolute;
-  right: -24px;
-  top: -24px;
-  width: 90px;
-  height: 90px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--ds-color-green-100) 14%, var(--ds-tint-base));
-}
-.ana-kpi__label { color: var(--ds-color-gray-500); font-size: var(--ds-font-size-body-sm); z-index: 1; }
-.ana-kpi__value { font-size: 34px; line-height: 1.05; font-weight: var(--ds-font-weight-semibold); z-index: 1; }
-.ana-kpi__sub { color: var(--ds-color-gray-400); font-size: var(--ds-font-size-body-sm); z-index: 1; }
-.ana-kpi > * { position: relative; }
-.ana-mini-bars {
-  margin-top: 10px;
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  align-items: end;
-  gap: 5px;
-  height: 52px;
-}
-.ana-mini-bars span {
-  background: linear-gradient(180deg, var(--ds-color-green-100), var(--ds-color-green-200));
-  border-radius: 4px 4px 0 0;
-}
-.ana-panel { border: 1px solid color-mix(in srgb, var(--ds-color-gray-100) 85%, var(--ds-tint-base)); }
-
-/* Dashboard: detalle principal (izq) + contexto (der) */
-.dash-cols { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--ds-space-4); align-items: start; }
-@media (max-width: 1100px) { .dash-cols { grid-template-columns: 1fr; } }
-/* Fila de solicitud reciente: N.º · meta (rellena) · estado — sin vacío */
-.dash-rec { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--ds-space-3); padding: 11px 0; cursor: pointer; transition: background-color .12s ease; }
-.dash-rec__no { white-space: nowrap; }
-.dash-rec__meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dash-rec:hover .dash-rec__no { color: var(--ds-color-green-200); }
-
-@media (max-width: 1180px) {
-  .ana-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 760px) {
-  .ana-kpis { grid-template-columns: 1fr; }
-}
-
 /* ============================================================
    Skeleton loading + motion (Adelante DS)
    ============================================================ */
@@ -2554,12 +2326,6 @@ button.ana-kpi:active { transform: translateY(1px); }
 /* Mismo encabezado cuando NO es un link (Historial de cargos): sin mano ni hover. */
 .nc-grp-head--static { cursor: default; }
 .nc-grp-head--static:hover { background: none; }
-.nc-grp-head__go {
-  font-size: var(--ds-font-size-body-sm); font-weight: var(--ds-font-weight-semibold);
-  color: var(--ds-color-green-300); opacity: 0; transform: translateX(-4px);
-  transition: opacity .12s ease, transform .12s ease; white-space: nowrap;
-}
-.nc-grp-head:hover .nc-grp-head__go, .nc-grp-head:focus-visible .nc-grp-head__go { opacity: 1; transform: none; }
 
 /* Botones (con ícono) del encabezado de Notas de crédito: "Factura registrada"
    (principal, verde) y "Orden de compra" (secundario, solo si hubo parciales). */
@@ -2587,7 +2353,6 @@ button.ana-kpi:active { transform: translateY(1px); }
 /* Visibilidad por dispositivo (complementa .hide-mobile: oculta columnas). */
 .only-mobile { display: none; }
 @media (max-width: 760px) {
-  .only-desktop { display: none !important; }
   .only-mobile { display: block; }
 }
 
