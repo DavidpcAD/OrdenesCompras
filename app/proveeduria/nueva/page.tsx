@@ -11,7 +11,7 @@ import { avisoAntesDeEnviar } from "@/lib/aprobacion-automatica";
 import { IconCheck, IconWarning } from "@/components/icons";
 import { useStore } from "@/lib/store";
 import { leerBorrador, guardarBorrador, borrarBorrador, hace, type BorradorOrden } from "@/lib/borrador-orden";
-import { cuenta, lineasSinPrecio, money, num, ultimoPrecioProveedor, almacenesParaRecepcion, almacenesElegibles, almacenVigente, almacenDeLinea, esAlmacenFisico, pedidoLineaPendiente, repartoDeLineaSolicitud, obraDeLinea, obraParaOrden, monedaApp, numeroOrden, MONEDAS } from "@/lib/helpers";
+import { cuenta, lineasSinPrecio, money, num, ultimoPrecioProveedor, almacenesParaRecepcion, almacenesElegibles, almacenVigente, almacenDeLinea, esAlmacenFisico, pedidoLineaPendiente, repartoDeLineaSolicitud, obraDeLinea, obraParaOrden, monedaApp, numeroOrden, ordenesQueEsperanMaterial, MONEDAS } from "@/lib/helpers";
 import { precioEnUnidad, precioEntreUnidades, cantidadEntreUnidades, equivalencia, equivalenciaDeUnidad, mismaMoneda, codigoDeItem, opcionesDeUnidad, type PrecioRef, type UnidadDeItem } from "@/lib/unidad";
 import { useVariantes } from "@/lib/use-variantes";
 import { PrioridadTag } from "@/components/prioridad";
@@ -380,6 +380,13 @@ export default function ArmarOrdenPage() {
   // pero no impide guardar el borrador.
   const sinTarea = rows.filter((r) => r.proyecto && !r.tarea).length;
 
+  // Material corregido que OTRA orden está esperando (se quedó vacía y su pedido sigue
+  // vivo en BC). Meterlo acá lo deja pedido dos veces allá: pasó seis veces entre oct
+  // y nov. Se frena, pero no se prohíbe: Aprobación a veces pide SEPARAR la orden, y
+  // entonces una parte sí va aparte (`armarIgual`). Ver `ordenesQueEsperanMaterial`.
+  const esperan = ordenesQueEsperanMaterial(ordenes, pedidos, rows.map((r) => r.pedidoLineaId));
+  const [armarIgual, setArmarIgual] = useState(false);
+
   // Agregar líneas de OTRAS solicitudes ya hechas (pendientes por ordenar) a la
   // orden que se está armando, sin salir de la página.
   const [addOpen, setAddOpen] = useState(false);
@@ -478,6 +485,11 @@ export default function ArmarOrdenPage() {
   // "Guardar como abierta": solo registra la orden local como borrador/abierta.
   async function crear(aprobar: boolean, confirmado = false) {
     if (!puedeCrear) { toast("Seleccioná un proveedor y agregá al menos una línea.", "error"); return; }
+    if (esperan.length && !armarIgual) {
+      const o = esperan[0].orden;
+      toast(`${numeroOrden(o)} está esperando este material y su pedido sigue vivo en Business Central. Seguí con esa orden, o tocá «Armar otra igual» si de verdad va aparte.`, "error");
+      return;
+    }
     // Todo cargo con importe debe tener un TIPO válido (Item Charge de BC). Sin tipo,
     // BC rechaza el cargo (404) y la orden queda lanzada SIN el flete. Se bloquea acá.
     if (cargos.some((c) => cargoImporte(c) > 0 && !c.chargeNo)) {
@@ -712,6 +724,30 @@ export default function ArmarOrdenPage() {
             </div>
           ))}
         </Card>
+
+        {/* Material que otra orden está esperando: ver `esperan` arriba. Mismo fondo
+            amarillo que "Devuelta al ingeniero" en la solicitud. */}
+        {esperan.length > 0 && !armarIgual && (
+          <Card className="mt-4" style={{ background: "color-mix(in srgb, var(--ds-color-yellow) 8%, var(--ds-tint-base))" }}>
+            <span className="ds-label ds-muted">Este material ya tiene orden</span>
+            {esperan.map(({ orden: o, materiales }) => (
+              <div key={o.id} className="row gap-3 wrap mt-2" style={{ alignItems: "center" }}>
+                <p style={{ margin: 0, flex: "1 1 320px" }}>
+                  <span className="ds-strong">{numeroOrden(o)}</span> se quedó sin material esperando la corrección del ingeniero, y su pedido sigue vivo en Business Central
+                  {" "}con {materiales.length === 1 ? <span className="ds-strong">{materiales[0]}</span> : <>{cuenta(materiales.length, "material", "materiales")} de esta orden</>}.
+                  {" "}Si lo ponés en una orden nueva, queda pedido dos veces allá.
+                </p>
+                <Button onClick={() => router.push(`/proveeduria/ordenes/${o.id}/editar`)}>Seguir con {numeroOrden(o)} →</Button>
+              </div>
+            ))}
+            <div className="row gap-3 wrap mt-4" style={{ alignItems: "center" }}>
+              <span className="ds-body-sm ds-muted" style={{ flex: "1 1 320px" }}>
+                ¿Va aparte de verdad, porque Aprobación pidió separar la orden? Armala, y lo que sí vuelve devolvéselo a la orden vieja.
+              </span>
+              <Button variant="white" size="sm" onClick={() => setArmarIgual(true)}>Armar otra igual</Button>
+            </div>
+          </Card>
+        )}
 
         <Card className="mt-4" style={{ padding: 0, overflow: "hidden" }}>
           {/* En una OC armada desde solicitudes SOLO se agregan líneas que alguien ya

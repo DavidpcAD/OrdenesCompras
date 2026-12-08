@@ -647,6 +647,39 @@ export function lineasCorregidasDeOrden(
   return out;
 }
 
+// LAS ÓRDENES QUE ESTÁN ESPERANDO ESTE MATERIAL, vistas desde "Armar orden".
+//
+// La pantalla de la solicitud y la bandeja de Devoluciones ya mandan el material
+// corregido de vuelta a su orden, pero nada impedía meterlo en una orden NUEVA. Y eso
+// es lo que pasó, seis veces entre oct y nov 2026: la orden vieja quedó vacía en la
+// app y su pedido siguió VIVO en Business Central con las líneas de antes. El mismo
+// material, pedido dos veces allá.
+//
+// Solo cuenta la orden que se quedó sin material (`ordenEsperaCorreccion`) y que
+// todavía se puede editar: esa es la que tiene en BC un pedido que nadie va a usar.
+// Una orden a la que le devolvieron PARTE del material siguió su camino con el resto,
+// y en BC ya no tiene esas líneas: armar otra para lo corregido no duplica nada.
+//
+// Es por SOLICITUD y no por línea, con el mismo criterio que `lineasCorregidasDeOrden`
+// (que es lo que la edición de esa orden va a traer puesto): la devolución deja
+// escrito de qué orden salió la solicitud, no cada línea.
+export function ordenesQueEsperanMaterial(
+  ordenes: Orden[], pedidos: Pedido[], pedidoLineaIds: (string | undefined)[],
+): { orden: Orden; materiales: string[] }[] {
+  const ids = new Set(pedidoLineaIds.filter(Boolean) as string[]);
+  if (!ids.size) return [];
+  const out: { orden: Orden; materiales: string[] }[] = [];
+  for (const o of ordenes) {
+    if (o.estado !== "abierto" && o.estado !== "rechazado") continue;
+    if (!ordenEsperaCorreccion(o)) continue;
+    const materiales = lineasCorregidasDeOrden(pedidos, o)
+      .filter(({ l }) => ids.has(l.id))
+      .map(({ l }) => l.descripcion);
+    if (materiales.length) out.push({ orden: o, materiales });
+  }
+  return out;
+}
+
 // ¿Se puede devolver esta línea al ingeniero? Solo lo que Proveeduría todavía no
 // comprometió: con orden de compra hecha, el material ya está pedido al proveedor
 // y devolver la línea dejaría a Ingeniería creyendo que no se compró.
