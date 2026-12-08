@@ -39,6 +39,10 @@ const nextConfig = {
   // y quedan apagados los fallos del optimizador que Next 14 no parcha (RCE con
   // SVG/AVIF, DoS, caché sin techo).
   images: { unoptimized: true },
+  // instrumentation.ts: arranca la lectura sola del buzón de facturación al
+  // levantar el servidor (ver lib/lectura-buzon.ts). En Next 14 todavía va detrás
+  // de esta bandera.
+  experimental: { instrumentationHook: true },
   async headers() {
     return [{ source: "/:path*", headers: cabeceras }];
   },
