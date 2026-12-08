@@ -8,7 +8,7 @@ import { Button, ConfirmDialog, Modal, Skeleton } from "@/components/ui";
 import type { Role, Notificacion } from "@/lib/types";
 import { devolucionesPendientes, formatDate, num } from "@/lib/helpers";
 import { helpForPath } from "@/lib/help";
-import { marcarNavegacion } from "@/lib/navegacion";
+import { calce, marcarNavegacion, moduloDeRuta } from "@/lib/navegacion";
 import { borrarCacheBootstrap } from "@/lib/cache-bootstrap";
 import {
   IconBell, IconList, IconReceipt, IconCheck, IconDelivery, IconFolder,
@@ -53,9 +53,9 @@ type IconCmp = React.ComponentType<{ size?: number }>;
 type NavItem = { href: string; label: string; icon: IconCmp; alt?: string[] };
 type RoleAction = { href: string; label: string };
 
-const ROLE_META: Record<Role, { label: string; persona: string; home: string; nav: NavItem[]; action?: RoleAction; color: string }> = {
+const ROLE_META: Record<Role, { label: string; persona: string; home: string; nav: NavItem[]; action?: RoleAction; color: string; icon: IconCmp }> = {
   proveeduria: {
-    label: "Proveeduría", persona: "Angie", home: "/proveeduria/compras?vista=resumen", color: "var(--ds-color-yellow)",
+    label: "Proveeduría", persona: "Angie", home: "/proveeduria/compras?vista=resumen", color: "var(--ds-color-yellow)", icon: IconReceipt,
     action: { href: "/proveeduria/directa", label: "Compra directa" },
     nav: [
       // Dashboard, Solicitudes y Órdenes eran tres entradas y son vistas de la misma
@@ -79,7 +79,7 @@ const ROLE_META: Record<Role, { label: string; persona: string; home: string; na
   },
   facturacion: {
     // Bodega (ej. Pedro): recibe el material. Interfaz mínima — solo lo por recibir.
-    label: "Bodega", persona: "Pedro", home: "/facturacion", color: "var(--ds-color-red-100)",
+    label: "Bodega", persona: "Pedro", home: "/facturacion", color: "var(--ds-color-red-100)", icon: IconDelivery,
     nav: [
       { href: "/facturacion", label: "Órdenes por recibir", icon: IconDelivery },
       { href: "/facturacion/recibidas", label: "Facturas digitadas", icon: IconCheck },
@@ -91,7 +91,7 @@ const ROLE_META: Record<Role, { label: string; persona: string; home: string; na
   contabilidad: {
     // Contabilidad (ej. Kattya): recibir y facturar, notas de crédito, cargos de
     // tercero, consulta, archivo y la auditoría del buzón contra Business Central.
-    label: "Contabilidad", persona: "Kattya", home: "/facturacion/notas-credito", color: "var(--ds-color-gray-300)",
+    label: "Contabilidad", persona: "Kattya", home: "/facturacion/notas-credito", color: "var(--ds-color-gray-300)", icon: IconFolder,
     nav: [
       // Recibir también es de ella. La pantalla de Bodega ya tenía lista la variante
       // de Contabilidad (tabla de escritorio, las tres fechas editables) y la API ya
@@ -114,6 +114,17 @@ const ROLE_META: Record<Role, { label: string; persona: string; home: string; na
     ],
   },
 };
+
+// UN SOLO MODELO DE VISIBILIDAD (IT-6039, dic 2026). Cualquiera con sesión puede VER
+// cualquier pantalla; lo que cada rol puede HACER lo frena el servidor
+// (lib/autorizacion.ts), que ya dejaba leer todo. Antes el shell devolvía a cada quien
+// a su módulo, así que Bodega no podía mirar una orden de Proveeduría aunque la API se
+// la contestara. El menú propio queda igual que siempre; debajo, "Consultar" lleva a
+// los otros módulos, y estando en uno ajeno se ven sus pantallas con su nombre arriba.
+const ROLES: Role[] = ["proveeduria", "facturacion", "contabilidad"];
+const MENUS = Object.fromEntries(ROLES.map((r) => [r, ROLE_META[r].nav])) as Record<Role, NavItem[]>;
+/** Las entradas de un módulo que el rol propio no tiene ya en su menú. */
+const soloDe = (r: Role, propio: Role) => ROLE_META[r].nav.filter((n) => !ROLE_META[propio].nav.some((m) => m.href === n.href));
 
 // LO PRIMERO QUE SE VE AL ABRIR LA APP. Mientras se decide quién entra —leer el rol
 // guardado y, si la pantalla no es la de su rol, mandarlo a la suya— todavía no hay
@@ -216,8 +227,9 @@ export function AppShell({ role, children }: { role: Role; children: React.React
       setRole(null); setUsuario(null); router.replace("/");
     });
   }
-  // Notificaciones relevantes para este rol (o sin rol específico).
-  const notifsRol = notificaciones.filter((n) => !n.rol || n.rol === role);
+  // Notificaciones relevantes para el rol de quien entró (o sin rol específico): no
+  // cambian por estar consultando la pantalla de otro módulo.
+  const notifsRol = notificaciones.filter((n) => !n.rol || n.rol === (current ?? role));
   const noLeidas = notifsRol.filter((n) => !n.leida).length;
   // Punto rojo del menú: avisos que salen del DATO, no de que el usuario los "lea"
   // (al revés de la campanita). Hoy solo Devoluciones: cuenta lo ACCIONABLE — las
@@ -225,8 +237,8 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   // Aprobación rechazó. Lo que sigue esperando al ingeniero no cuenta: no hay nada
   // que hacer con eso y el número no se podía bajar nunca.
   const avisos = useMemo<Record<string, number>>(() => ({
-    "/proveeduria/devoluciones": devolucionesPendientes(role, pedidos, ordenes),
-  }), [role, pedidos, ordenes]);
+    "/proveeduria/devoluciones": devolucionesPendientes(current ?? role, pedidos, ordenes),
+  }), [current, role, pedidos, ordenes]);
   function toggleNotif() {
     // Abrir el panel NO marca leídas: cada notificación queda resaltada (no leída)
     // hasta que el usuario la abre (clic) o usa "Marcar todas como leídas".
@@ -234,18 +246,25 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   }
 
   // guard: esperar a que el store lea el rol de localStorage (hydrated) para no
-  // rebotar al login al recargar la página. Solo entonces se decide redirigir.
+  // rebotar al login al recargar la página. Solo entonces se decide redirigir. Ya no
+  // se rebota a quien abre la pantalla de otro módulo (ver "UN SOLO MODELO" arriba).
   useEffect(() => {
     if (!hydrated) return;
     if (current === null) router.replace("/");
-    else if (current !== role) router.replace(ROLE_META[current]?.home ?? "/");
-  }, [current, role, router, hydrated]);
+  }, [current, router, hydrated]);
 
-  if (!hydrated || current !== role) {
+  if (!hydrated || current === null) {
     return <ChasisCargando />;
   }
 
-  const meta = ROLE_META[role];
+  const propio: Role = current;
+  const meta = ROLE_META[propio];
+  // De qué módulo es la pantalla abierta. Sin entrada que calce, el del layout.
+  const modulo: Role = moduloDeRuta(pathname, propio, MENUS) ?? role;
+  const ajeno = modulo !== propio;
+  const navAjeno = ajeno ? soloDe(modulo, propio) : [];
+  // "Consultar": los otros módulos, menos el que ya se está viendo.
+  const otros = ROLES.filter((r) => r !== propio && r !== modulo);
   const hasNav = meta.nav.length > 1;
   // Total para el FAB de móvil: SOLO de las secciones que este rol tiene en el menú
   // (si no, Bodega vería un punto rojo que no lleva a ninguna parte).
@@ -255,18 +274,30 @@ export function AppShell({ role, children }: { role: Role; children: React.React
   // impresión (ahí el FAB verde se monta encima del documento del proveedor).
   const showActionFab = !!meta.action && pathname !== meta.action.href
     && !pathname.includes("/nueva") && !pathname.endsWith("/imprimir") && !pathname.endsWith("/editar");
-  // Cuál item del nav está activo (match más largo por href/alt).
-  const activeHref = meta.nav
-    .map((n) => {
-      let len = pathname.startsWith(n.href) ? n.href.length : 0;
-      for (const a of n.alt ?? []) {
-        if (a.endsWith("$")) { if (pathname === a.slice(0, -1)) len = Math.max(len, 1000); }
-        else if (pathname.startsWith(a)) len = Math.max(len, a.length);
-      }
-      return { href: n.href, len };
-    })
+  // Cuál item del nav está activo (match más largo por href/alt). En un módulo ajeno
+  // se busca entre SUS entradas: "/facturacion" del menú propio calza con el Archivo
+  // de Contabilidad, y no tiene que quedar encendido.
+  const activeHref = (ajeno ? navAjeno : meta.nav)
+    .map((n) => ({ href: n.href, len: calce(pathname, n) }))
     .filter((x) => x.len > 0)
     .sort((a, b) => b.len - a.len)[0]?.href ?? "";  // sin match → no se marca ninguna (no cae al home)
+
+  const itemDeMenu = (n: NavItem) => {
+    const Icon = n.icon;
+    const active = activeHref === n.href;
+    const aviso = avisos[n.href] ?? 0;
+    // Con aviso, el nombre accesible/tooltip dice cuántas hay: el punto
+    // solo no le sirve a quien usa lector de pantalla.
+    const rotulo = aviso > 0 ? `${n.label} · ${aviso} por atender` : n.label;
+    return (
+      <button key={n.href} className={`app-nav__item${active ? " is-active" : ""}`}
+        title={rotulo} aria-label={aviso > 0 ? rotulo : undefined}
+        onClick={() => { router.push(n.href); closeNavOnMobile(); }} aria-current={active ? "page" : undefined}>
+        <span className="app-nav__ic"><Icon size={20} />{aviso > 0 && <span className="app-nav__dot" aria-hidden />}</span>
+        <span className="app-nav__label">{n.label}</span>
+      </button>
+    );
+  };
 
   // Frescura de los datos. La app se refresca sola cada 45 s (y al volver a la
   // pestaña), pero eso el usuario no lo puede ver: sin este indicador, "estar al
@@ -402,19 +433,24 @@ export function AppShell({ role, children }: { role: Role; children: React.React
               </button>
             </div>
             <span className="app-nav__section app-nav__label">Menú</span>
-            {meta.nav.map((n) => {
-              const Icon = n.icon;
-              const active = activeHref === n.href;
-              const aviso = avisos[n.href] ?? 0;
-              // Con aviso, el nombre accesible/tooltip dice cuántas hay: el punto
-              // solo no le sirve a quien usa lector de pantalla.
-              const rotulo = aviso > 0 ? `${n.label} · ${aviso} por atender` : n.label;
+            {meta.nav.map(itemDeMenu)}
+            {ajeno && (
+              <>
+                <span className="app-nav__section app-nav__label">{ROLE_META[modulo].label}</span>
+                {navAjeno.map(itemDeMenu)}
+              </>
+            )}
+            <span className="app-nav__section app-nav__label">Consultar</span>
+            {otros.map((r) => {
+              const Icon = ROLE_META[r].icon;
+              // Se entra por la primera pantalla que el rol propio no tiene: a Contabilidad,
+              // "Bodega" la lleva a Facturas digitadas y no a Órdenes por recibir, que ya es suya.
+              const destino = soloDe(r, propio)[0]?.href ?? ROLE_META[r].home;
               return (
-                <button key={n.href} className={`app-nav__item${active ? " is-active" : ""}`}
-                  title={rotulo} aria-label={aviso > 0 ? rotulo : undefined}
-                  onClick={() => { router.push(n.href); closeNavOnMobile(); }} aria-current={active ? "page" : undefined}>
-                  <span className="app-nav__ic"><Icon size={20} />{aviso > 0 && <span className="app-nav__dot" aria-hidden />}</span>
-                  <span className="app-nav__label">{n.label}</span>
+                <button key={r} type="button" className="app-nav__item" title={`Ver ${ROLE_META[r].label}`}
+                  onClick={() => { router.push(destino); closeNavOnMobile(); }}>
+                  <span className="app-nav__ic"><Icon size={20} /></span>
+                  <span className="app-nav__label">{ROLE_META[r].label}</span>
                 </button>
               );
             })}
@@ -474,6 +510,17 @@ export function AppShell({ role, children }: { role: Role; children: React.React
 
       <div className="app-body">
         <div id="contenido-principal" tabIndex={-1} className={`app-content${showActionFab ? " has-fab" : ""}`}>
+          {/* En la pantalla de otro módulo se puede mirar todo; las acciones las frena
+              el servidor con un "es de Proveeduría". Esto lo dice ANTES de que alguien
+              lo descubra a medio llenar un formulario. */}
+          {ajeno && (
+            <div className="modulo-ajeno" role="note">
+              <div className="modulo-ajeno__in">
+                <span>Estás consultando una pantalla de <strong>{ROLE_META[modulo].label}</strong>. Si algo no te deja hacerlo, es porque le toca a {ROLE_META[modulo].label}.</span>
+                <Link href={meta.home} className="linklike ds-nowrap">Volver a {meta.label}</Link>
+              </div>
+            </div>
+          )}
           {/* Si no se pudieron traer los datos, avisarlo: si no, la app se ve vacía
               y parece que no hay pedidos/órdenes (era solo un console.error). */}
           {errorCarga && (

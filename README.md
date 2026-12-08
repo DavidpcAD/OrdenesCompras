@@ -15,7 +15,10 @@ App web (Next.js 14, App Router) que Adelante Desarrollos usa **en producción**
 ## Los 3 roles
 
 Los roles salen de `dbo.UsuarioRol` al iniciar sesión (ver `lib/auth.ts`); cada uno entra a
-su propio módulo:
+su propio módulo. **Ver, ve todo cualquiera** (dic 2026, IT-6039): desde "Consultar" en el
+menú se abre cualquier pantalla de otro módulo, con un aviso arriba. Lo que cada rol puede
+**hacer** lo frena el servidor (`lib/autorizacion.ts`), y los botones de trabajo del detalle de
+la orden y de la solicitud solo le salen a Proveeduría.
 
 | Rol (app) | Quién | Qué hace |
 |---|---|---|

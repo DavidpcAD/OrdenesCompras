@@ -7,7 +7,7 @@
 //   npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { leerNav, modoSalida, siguienteNav, visitaTras, type RegistroNav } from "./navegacion.ts";
+import { calce, leerNav, modoSalida, moduloDeRuta, siguienteNav, visitaTras, type RegistroNav } from "./navegacion.ts";
 
 const VACIO: RegistroNav = { n: 0, ruta: null, previa: null };
 
@@ -133,4 +133,45 @@ test("el registro atrasado no cambia la decisión", () => {
 test("el query del destino no cuenta para la comparación", () => {
   const reg: RegistroNav = { n: 3, ruta: "/proveeduria/nueva", previa: "/proveeduria/compras" };
   assert.equal(modoSalida(reg, "/proveeduria/nueva", "/proveeduria/compras?vista=ordenes"), "back");
+});
+
+// ── De qué módulo es la pantalla (IT-6039) ─────────────────────────────────────
+// Copia reducida de los menús de components/shell.tsx: lo que importa es cómo se pisan.
+const MENUS = {
+  proveeduria: [
+    { href: "/proveeduria/compras", alt: ["/proveeduria$", "/proveeduria/ordenes", "/proveeduria/solicitudes"] },
+    { href: "/proveeduria/devoluciones" },
+  ],
+  facturacion: [{ href: "/facturacion" }, { href: "/facturacion/recibidas" }, { href: "/facturacion/proveedores" }],
+  contabilidad: [
+    { href: "/facturacion" }, { href: "/facturacion/notas-credito" }, { href: "/facturacion/proveedores" },
+    { href: "/facturacion/todas", alt: ["/facturacion/ver/"] }, { href: "/facturacion/archivo", alt: ["/facturacion/recepcion/"] },
+  ],
+};
+
+test("calce: prefijo, alt y alt exacto", () => {
+  assert.equal(calce("/facturacion/archivo", { href: "/facturacion" }), "/facturacion".length);
+  assert.equal(calce("/facturacion/ver/9", { href: "/facturacion/todas", alt: ["/facturacion/ver/"] }), "/facturacion/ver/".length);
+  assert.equal(calce("/proveeduria", { href: "/proveeduria/compras", alt: ["/proveeduria$"] }), 1000);
+  assert.equal(calce("/proveeduria/x", { href: "/proveeduria/compras", alt: ["/proveeduria$"] }), 0);
+});
+
+test("moduloDeRuta: la entrada que mejor calza gana, aunque sea de otro rol", () => {
+  // Bodega abre el Archivo: "/facturacion" de su menú calza, pero el de Contabilidad calza más.
+  assert.equal(moduloDeRuta("/facturacion/archivo", "facturacion", MENUS), "contabilidad");
+  assert.equal(moduloDeRuta("/facturacion/recibidas", "contabilidad", MENUS), "facturacion");
+  assert.equal(moduloDeRuta("/proveeduria/ordenes/12", "facturacion", MENUS), "proveeduria");
+  assert.equal(moduloDeRuta("/facturacion/ver/12", "proveeduria", MENUS), "contabilidad");
+});
+
+test("moduloDeRuta: en empate la pantalla es del propio", () => {
+  assert.equal(moduloDeRuta("/facturacion/proveedores", "facturacion", MENUS), "facturacion");
+  assert.equal(moduloDeRuta("/facturacion/proveedores", "contabilidad", MENUS), "contabilidad");
+  assert.equal(moduloDeRuta("/facturacion/12", "contabilidad", MENUS), "contabilidad");
+  // Quien no es de ninguno de los dos cae en el primero del mapa que calza: Bodega.
+  assert.equal(moduloDeRuta("/facturacion/12", "proveeduria", MENUS), "facturacion");
+});
+
+test("moduloDeRuta: ruta que no está en ningún menú = null", () => {
+  assert.equal(moduloDeRuta("/otra", "proveeduria", MENUS), null);
 });
