@@ -21,7 +21,7 @@ import {
   estadoDeDevolucion, devolucionesPendientes, correccionDeSolicitud,
   motivoDeCierreSolicitud, comentarioDeSolicitud, pedidoBadge,
   esTipoDevolucion, esTipoEdicion,
-  ordenDeDetalleDevolucion, ordenEsperaCorreccion, ordenDeDevolucion, lineasCorregidasDeOrden,
+  ordenDeDetalleDevolucion, ordenEsperaCorreccion, ordenDeDevolucion, lineasCorregidasDeOrden, ordenesQueEsperanMaterial,
   esLineaMaterial, esLineaRecibible, esLineaCargo, etiquetaTipoLinea,
   chequeoBcVencido, CHEQUEO_BC_FRESCO_MS, MONEDAS, monedaIso, lineasSinPrecio,
   componerNotaRevision, leerNotaRevision, lineasDeRecepcion,
@@ -989,6 +989,42 @@ test("lineasCorregidasDeOrden: lo que ya se ordenó completo no vuelve", () => {
 test("lineasCorregidasDeOrden: también matchea por el N.º interno de la orden", () => {
   const p = pedDevuelto({ devolucion: { fecha: "2026-09-03T15:00:00Z", orden: "cp-000172" } });
   assert.equal(lineasCorregidasDeOrden([p], ordenVacia).length, 1);
+});
+
+// ── Armar una orden NUEVA con material que otra orden está esperando ──────────
+// Seis veces entre oct y nov el material corregido se metió en una orden nueva y la
+// vieja quedó vacía con su pedido vivo en BC: el mismo material pedido dos veces.
+const ordenEsperando = (over: Partial<Orden> = {}): Orden => ({
+  id: "o-vacia", numero: "CP-000001", bcNumber: "CP-000002", proveedorId: "PROV-1",
+  fecha: "2026-09-01", currencyCode: "", estado: "rechazado", versionesArchivadas: 0, lineas: [], ...over,
+});
+// La solicitud corregida que salió de esa orden (mismos datos de prueba que pedDevuelto).
+const pedDeLaVacia = (over: Partial<Pedido> = {}) =>
+  pedDevuelto({ devolucion: { fecha: "2026-09-03T15:00:00Z", orden: "CP-000002", motivo: "cantidad" }, ...over });
+
+test("ordenesQueEsperanMaterial: el material corregido de una orden vacía la señala", () => {
+  const r = ordenesQueEsperanMaterial([ordenEsperando()], [pedDeLaVacia()], ["pl1"]);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].orden.bcNumber, "CP-000002");
+  assert.deepEqual(r[0].materiales, ["CEMENTO"]);
+});
+
+test("ordenesQueEsperanMaterial: otra línea u otra solicitud no la señalan", () => {
+  assert.deepEqual(ordenesQueEsperanMaterial([ordenEsperando()], [pedDeLaVacia()], ["pl9"]), []);
+  const otra = pedDeLaVacia({ devolucion: { fecha: "2026-09-03T15:00:00Z", orden: "CP-000099" } });
+  assert.deepEqual(ordenesQueEsperanMaterial([ordenEsperando()], [otra], ["pl1"]), []);
+  assert.deepEqual(ordenesQueEsperanMaterial([ordenEsperando()], [pedDeLaVacia()], []), []);
+});
+
+test("ordenesQueEsperanMaterial: si la orden siguió con material, armar otra no duplica", () => {
+  // Le devolvieron PARTE: el resto siguió y en BC ya no están las líneas devueltas.
+  const conMaterial = ordenConLinea({ id: "o2", bcNumber: "CP-000002", estado: "lanzado" }, "pl-otra");
+  assert.deepEqual(ordenesQueEsperanMaterial([conMaterial], [pedDeLaVacia()], ["pl1"]), []);
+});
+
+test("ordenesQueEsperanMaterial: una orden vacía ya completada o sin N.º de BC no espera nada", () => {
+  assert.deepEqual(ordenesQueEsperanMaterial([ordenEsperando({ estado: "completado" })], [pedDeLaVacia()], ["pl1"]), []);
+  assert.deepEqual(ordenesQueEsperanMaterial([ordenEsperando({ bcNumber: undefined })], [pedDeLaVacia()], ["pl1"]), []);
 });
 
 // ── LOS CUATRO TIPOS DE LÍNEA ────────────────────────────────────────────────
