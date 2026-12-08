@@ -13,7 +13,8 @@
 
 import { getPool, sql } from "./db.ts";
 import { bcDeepLinkFacturaPorNo } from "./bc.ts";
-import type { Comprobante } from "./cruce-correo-bc.ts";
+import { CEDULA_ADELANTE, type Comprobante } from "./cruce-correo-bc.ts";
+import type { CedulaDeFacturas } from "./proveedores.ts";
 import { TIPOS_FACTURA } from "./enlace-factura.ts";
 
 // "rechazada" = Hacienda (o nosotros como receptores) rechazó el comprobante. No es
@@ -404,6 +405,28 @@ export async function cedulaDeProveedorBc(codigo: string): Promise<string | null
       WHERE bcProveedor = @prov
       GROUP BY cedulaEmisor ORDER BY COUNT(*) DESC`);
   return r.recordset[0]?.cedulaEmisor ?? null;
+}
+
+/**
+ * Para la pantalla Proveedores (fichas por corregir): con qué cédula facturan los
+ * proveedores de BC, contando solo comprobantes que ya calzaron con una factura
+ * registrada. Fuera las FEC (tipo 08), que llevan en la clave la cédula de Adelante y
+ * no la del proveedor. Sin tabla, lista vacía: la pantalla sigue sin sugerencias.
+ */
+export async function cedulasDeFacturasPorProveedor(): Promise<CedulaDeFacturas[]> {
+  if (!(await tablaCorreoExiste())) return [];
+  const pool = await getPool();
+  const r = await pool.request()
+    .input("adelante", sql.VarChar(12), CEDULA_ADELANTE)
+    .query(`
+      SELECT bcProveedor AS proveedor, cedulaEmisor AS cedula, COUNT(*) AS facturas
+      FROM dbo.FacturaCorreo
+      WHERE estado IN ('registrada', 'descuadrada') AND tipoDoc <> '08'
+        AND bcProveedor IS NOT NULL AND ISNULL(cedulaEmisor, '') <> '' AND cedulaEmisor <> @adelante
+      GROUP BY bcProveedor, cedulaEmisor`);
+  return r.recordset.map((x: any) => ({
+    proveedor: String(x.proveedor).trim(), cedula: String(x.cedula).trim(), facturas: Number(x.facturas) || 0,
+  }));
 }
 
 export async function listarFacturasCorreo(opts: { desde?: string; hasta?: string; estado?: string } = {}): Promise<FacturaCorreo[]> {
