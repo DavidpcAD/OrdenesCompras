@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { bcFacturarRecibido, reponerLanzamientoTrasFallo, type EstadoBcPedido, verificarLineasPosteables, frenoRegistroActivo, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc } from "@/lib/bc";
+import { bcEnMantenimiento, explicarBcEnMantenimiento, bcFacturarRecibido, reponerLanzamientoTrasFallo, type EstadoBcPedido, verificarLineasPosteables, frenoRegistroActivo, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc } from "@/lib/bc";
 import { frenarPorEncabezado } from "@/lib/freno-encabezado";
 import { frenarPorPrecio } from "@/lib/freno-precio";
 import { actor, exigirSesion } from "@/lib/actor";
@@ -146,6 +146,11 @@ export async function POST(req: Request) {
         ok: false, error: `NO se facturó: ${explicarCampoVacioEnBc(ficha)}${avisoVuelta}`,
         frenoFichaBc: true, fichaIncompleta: ficha,
       }, { status: 409 });
+    }
+    // BC EN MANTENIMIENTO (503 de Microsoft): BC no procesó nada y reintentar sí
+    // sirve, pero en un rato, no en el segundo siguiente. Ver bcEnMantenimiento.
+    if (bcEnMantenimiento(error)) {
+      return NextResponse.json({ ok: false, error: explicarBcEnMantenimiento("facturar") + avisoVuelta, bcEnMantenimiento: true }, { status: 503 });
     }
     return NextResponse.json({ ok: false, error: error + avisoVuelta }, { status: 502 });
   }

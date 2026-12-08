@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { bcRegistrarFactura, bcSetTarjetaYDimension, reponerLanzamientoTrasFallo, type EstadoBcPedido, diagnosticarFalloBc, verificarLineasPosteables, frenoRegistroActivo, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc } from "@/lib/bc";
+import { bcEnMantenimiento, explicarBcEnMantenimiento, bcRegistrarFactura, bcSetTarjetaYDimension, reponerLanzamientoTrasFallo, type EstadoBcPedido, diagnosticarFalloBc, verificarLineasPosteables, frenoRegistroActivo, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc } from "@/lib/bc";
 import { frenarPorEncabezado } from "@/lib/freno-encabezado";
 import { frenarPorPrecio } from "@/lib/freno-precio";
 import { actor, exigirSesion } from "@/lib/actor";
@@ -162,6 +162,12 @@ export async function POST(req: Request) {
         ok: false, error: `NO se registró: ${explicarCampoVacioEnBc(ficha)}${avisoVuelta}`,
         frenoFichaBc: true, fichaIncompleta: ficha,
       }, { status: 409 });
+    }
+    // BC EN MANTENIMIENTO (503 de Microsoft): BC no procesó nada y reintentar sí
+    // sirve, pero en un rato. Se explica y no se le vuelve a preguntar a BC para el
+    // diagnóstico, que con el tenant caído solo sumaría espera. Ver bcEnMantenimiento.
+    if (bcEnMantenimiento(error)) {
+      return NextResponse.json({ ok: false, error: explicarBcEnMantenimiento("registrar") + avisoVuelta, bcEnMantenimiento: true }, { status: 503 });
     }
     // El diagnóstico habla con BC otra vez: si eso también falla, se responde el
     // error de siempre (nunca se pierde el motivo original por sondear).

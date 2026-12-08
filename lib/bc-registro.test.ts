@@ -9,7 +9,7 @@
 //   npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clasificarFalloBc, cotejoProveedor, estadoLanzamientoBc, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc, nombreRealizadoPor, tipoLineaBc } from "./bc.ts";
+import { clasificarFalloBc, cotejoProveedor, estadoLanzamientoBc, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc, nombreRealizadoPor, tipoLineaBc, bcEnMantenimiento, explicarBcEnMantenimiento } from "./bc.ts";
 
 const envuelto = (mensaje: string) =>
   `BC registrar 400: {"error":{"code":"Application_DialogException","message":"${mensaje} CorrelationId: 5ad0cc6c-2ef8-49b6-8f26-c9893727c69f."}}`;
@@ -357,4 +357,32 @@ test("los demás tipos siguen igual, escapados o no", () => {
   assert.equal(tipoLineaBc("G_x002F_L_x0020_Account"), "otro");     // cuenta contable: esta app no la arma
   assert.equal(tipoLineaBc("_x0020_"), "otro");                     // línea en blanco (comentario)
   assert.equal(tipoLineaBc(""), "otro");
+});
+
+// ── BC en mantenimiento ───────────────────────────────────────────────────────
+// 26 nov 2026: tres intentos en el mismo minuto contra el JSON crudo del 503.
+test("el 503 de mantenimiento se reconoce, venga de donde venga", () => {
+  const real = `BC registrar 503: {"error": {"code": "Upgrade","message": "Tenant under maintenance. Maintenance type: Upgrade"}}`;
+  assert.equal(bcEnMantenimiento(real), true);
+  assert.equal(bcEnMantenimiento("BC 503 en https://api.businesscentral.dynamics.com/v2.0/x: Service Unavailable"), true);
+  assert.equal(bcEnMantenimiento("BC recibir 503: "), true);
+});
+
+test("502, 504 y el tope de espera NO son mantenimiento: BC pudo haber registrado", () => {
+  // Esos siguen al diagnóstico, que pregunta si la factura quedó allá.
+  assert.equal(bcEnMantenimiento("BC registrar 502: Bad Gateway"), false);
+  assert.equal(bcEnMantenimiento("BC registrar 504: Gateway Timeout"), false);
+  assert.equal(bcEnMantenimiento("BC no contestó en 60 s"), false);
+  assert.equal(bcEnMantenimiento(`BC registrar 400: {"error":{"message":"Purchase Invoice 1 already exists for this vendor."}}`), false);
+  assert.equal(bcEnMantenimiento("BC registrar 400: el pedido CP-T1 503 líneas"), false);
+});
+
+test("el aviso dice qué no pasó y cuándo volver a intentar", () => {
+  for (const [accion, nada] of [["registrar", "No se registró nada"], ["recibir", "No se recibió nada"], ["facturar", "No se facturó nada"]] as const) {
+    const t = explicarBcEnMantenimiento(accion);
+    assert.match(t, /mantenimiento/);
+    assert.ok(t.includes(nada), accion);
+    assert.match(t, /unos minutos/);
+    assert.ok(!t.endsWith("."), "sin punto: el toast agrega su propia frase");
+  }
 });
