@@ -1649,52 +1649,6 @@ export async function bcNombresDeVariante(items: string[]): Promise<Record<strin
   return out;
 }
 
-// Resuelve el código de variante de un item a su itemVariantId (systemId GUID),
-// que es lo que exige la línea estándar de BC (igual que locationId). Cachea por
-// item+code. Usa la API estándar de itemVariants (devuelve id).
-const stdVariantIdCache: Record<string, string | null> = {};
-async function getStdVariantId(itemNo: string, code: string): Promise<string | null> {
-  if (!itemNo || !code) return null;
-  const key = `${itemNo}|${code}`;
-  if (key in stdVariantIdCache) return stdVariantIdCache[key];
-  try {
-    const cid = await getStdCompanyId();
-    const filtro = `$filter=${encodeURIComponent(`itemNumber eq '${itemNo}' and code eq '${code}'`)}&$select=id,code`;
-    const res = await bcFetch(`${stdRoot()}/companies(${cid})/itemVariants?${filtro}`, { cache: "no-store" });
-    if (res.ok) {
-      const id = ((await res.json()).value ?? [])[0]?.id ?? null;
-      stdVariantIdCache[key] = id;
-      return id;
-    }
-  } catch { /* no resoluble */ }
-  stdVariantIdCache[key] = null;
-  return null;
-}
-
-// ---- Escritura: crear Pedido de compra (Purchase Order) por la API ESTÁNDAR ----
-export type NuevaLineaBc = { itemNo: string; cantidad: number; precio?: number; descripcion?: string; variantCode?: string; unidad?: string; jobNo?: string };
-
-// La API estándar de purchaseOrderLine NO acepta `locationCode`; requiere
-// `locationId` (el systemId GUID del almacén). Lo resolvemos por código contra
-// la entidad /locations estándar y lo cacheamos por código.
-const stdLocationIdCache: Record<string, string | null> = {};
-async function getStdLocationId(cid: string, code: string): Promise<string | null> {
-  if (!code) return null;
-  if (code in stdLocationIdCache) return stdLocationIdCache[code];
-  try {
-    const filtro = `$filter=${encodeURIComponent(`code eq '${code}'`)}&$select=id,code`;
-    const res = await bcFetch(`${stdRoot()}/companies(${cid})/locations?${filtro}`, { cache: "no-store" });
-    if (res.ok) {
-      const data = await res.json();
-      const id = (data.value ?? [])[0]?.id ?? null;
-      stdLocationIdCache[code] = id;
-      return id;
-    }
-  } catch { /* sin ubicación resoluble */ }
-  stdLocationIdCache[code] = null;
-  return null;
-}
-
 // systemId (GUID) de una DIMENSIÓN por su código (p.ej. "CC" = Centro de Costo).
 // Se consulta en vez de hardcodearse porque el GUID es distinto en cada entorno de
 // BC (Sandbox y Production tienen dimensiones con el mismo código y otro id).
@@ -1741,10 +1695,6 @@ async function ponerCentroCosto(cid: string, poId: string, obra: string): Promis
   return null;
 }
 
-// Cargo de producto (Item Charge) a agregar al pedido: tipo (chargeNo del catálogo
-// BC), cantidad y precio unitario. Sin chargeNo cae al flete por defecto (env).
-export type CargoBc = { chargeNo?: string; descripcion?: string; cantidad?: number; precio: number };
-
 // Normaliza un precio a número válido para BC (directUnitCost). El precio puede
 // llegar como number, o como string desde el request body / la BD, a veces con
 // coma decimal o separadores de miles (es-CR: "1.234,56"). Si se manda crudo,
@@ -1773,101 +1723,6 @@ export function toBcAmount(v: unknown): number {
     return Number.isFinite(n) ? Math.round(n * 1e5) / 1e5 : 0;
   }
   return 0;
-}
-
-export async function bcCrearPedido(input: { vendorNo: string; currencyCode?: string; locationCode?: string; lineas: NuevaLineaBc[]; cargos?: CargoBc[]; flete?: { monto: number; descripcion?: string } }): Promise<{ number: string; id: string; omitidas: string[]; creadas: number; lineError?: string; cargoError?: string; cargosCreados: number; avisoCC?: string }> {
-  if (!input?.vendorNo) throw new Error("Falta el proveedor (vendorNo).");
-  const lineas = (input.lineas ?? []).filter((l) => l.itemNo && l.cantidad > 0);
-  if (!lineas.length) throw new Error("No hay líneas de material válidas para el pedido.");
-  const cid = await getStdCompanyId(); // MISMA compañía que items/vendors (API estándar)
-  const jsonHeaders = { "Content-Type": "application/json" };
-
-  // 1) Encabezado: proveedor (+ moneda si no es CRC).
-  const headerBody: Record<string, unknown> = { vendorNumber: input.vendorNo };
-  const cur = (input.currencyCode ?? "").toUpperCase();
-  if (cur && cur !== "CRC") headerBody.currencyCode = cur;
-  const resH = await bcFetch(`${stdRoot()}/companies(${cid})/purchaseOrders`, { method: "POST", headers: jsonHeaders, body: JSON.stringify(headerBody), cache: "no-store" });
-  if (!resH.ok) throw new Error(`BC ${resH.status} al crear el pedido: ${(await resH.text()).slice(0, 300)}`);
-  const po: any = await resH.json();
-
-  // 2) Líneas: una por material (tipo Artículo). Si una línea falla, la OMITIMOS y
-  // seguimos, pero GUARDAMOS el motivo real de BC (antes se descartaba y quedaba a
-  // ciegas por qué no se agregaban las líneas). Devolvemos omitidas + primer error.
-  const omitidas: string[] = [];
-  let lineError: string | undefined;
-  let cargoError: string | undefined;
-  let cargosCreados = 0;
-  let creadas = 0;
-  // Almacén de recepción fijo (p.ej. ALM-GRAL): aunque Ingeniería pida para una
-  // obra, el material entra siempre al almacén general. Configurable por env.
-  // La línea estándar de BC requiere el GUID (locationId), no el código.
-  // Stock: una bodega F- de fábrica pasa a ALM-FAB (`almacenVigente`).
-  const loc = almacenVigente(input.locationCode || process.env.BC_RECEPCION_LOCATION) || undefined;
-  const locId = loc ? await getStdLocationId(cid, loc) : null;
-  for (const l of lineas) {
-    const lineBody: Record<string, unknown> = { lineType: "Item", lineObjectNumber: l.itemNo, quantity: l.cantidad };
-    const precioItem = toBcAmount(l.precio);
-    if (precioItem > 0) lineBody.directUnitCost = precioItem;
-    if (locId) lineBody.locationId = locId;
-    // La unidad en la que están la cantidad y el precio. Sin ella BC deja la base
-    // del ítem, y comprar por estañón a precio de estañón anotado en gramos es un
-    // error de 255.000× — así que si viene, viaja.
-    const unidadItem = (l.unidad ?? "").trim().toUpperCase();
-    if (unidadItem) lineBody.unitOfMeasureCode = unidadItem;
-    // Variante: si el item la exige, BC pide itemVariantId (GUID), no el código.
-    if (l.variantCode) {
-      const vId = await getStdVariantId(l.itemNo, l.variantCode);
-      if (vId) lineBody.itemVariantId = vId;
-    }
-    const resL = await bcFetch(`${stdRoot()}/companies(${cid})/purchaseOrders(${po.id})/purchaseOrderLines`, { method: "POST", headers: jsonHeaders, body: JSON.stringify(lineBody), cache: "no-store" });
-    if (resL.ok) { creadas++; }
-    else {
-      omitidas.push(l.itemNo);
-      if (!lineError) lineError = `${l.itemNo}: BC ${resL.status} ${(await resL.text()).slice(0, 400)}`;
-    }
-  }
-  // 3) CARGOS DE PRODUCTO (Item Charge): NO por la API estándar (se traga la línea
-  // sin avisar). Van por el codeunit AdelantePO_AddChargeLine (idempotente por
-  // itemChargeNo). El reparto por importe lo hace el codeunit al registrar.
-  const cargos: CargoBc[] = (input.cargos && input.cargos.length)
-    ? input.cargos
-    : (input.flete && input.flete.monto > 0 ? [{ descripcion: input.flete.descripcion, cantidad: 1, precio: input.flete.monto }] : []);
-  if (creadas > 0) {
-    for (const cg of cargos) {
-      const qty = cg.cantidad && cg.cantidad > 0 ? cg.cantidad : 1;
-      const precioCargo = toBcAmount(cg.precio);
-      if (!(precioCargo > 0)) continue;
-      // El tipo (Item Charge) debe ser un código REAL de BC. Antes caía a "FLETE",
-      // que no existe → 404 y la orden quedaba sin flete. Si no hay tipo válido, se
-      // omite el cargo y se reporta (no se inventa un código).
-      const chargeNo = (cg.chargeNo || process.env.BC_ITEM_CHARGE_FLETE || "").trim();
-      if (!chargeNo) {
-        if (!cargoError) cargoError = "El cargo no tiene tipo (Item Charge). Elegí el tipo de cargo y reintentá.";
-        continue;
-      }
-      try {
-        await bcAddChargeLine(po.number, chargeNo, cg.descripcion || "CARGO / TRANSPORTE", qty, precioCargo);
-        cargosCreados++;
-      } catch (e: any) {
-        if (!cargoError) cargoError = `cargo ${chargeNo}: ${String(e?.message ?? e)}`;
-      }
-    }
-  }
-  // Si NINGUNA línea entró, el pedido quedaría vacío en BC (y "no hay nada que
-  // lanzar"). Borramos el encabezado huérfano y fallamos con el motivo real.
-  if (creadas === 0) {
-    try { await bcFetch(`${stdRoot()}/companies(${cid})/purchaseOrders(${po.id})`, { method: "DELETE", cache: "no-store" }); } catch { /* best effort */ }
-    throw new Error(`BC rechazó todas las líneas del pedido — ${lineError ?? "sin detalle"}`);
-  }
-  // Centro de Costo en el encabezado (ver ponerCentroCosto): sin esta dimensión el
-  // pedido no entra al workflow de aprobación de BC. No es fatal.
-  let avisoCC: string | undefined;
-  const obraCC = (lineas.find((l) => (l.jobNo ?? "").trim())?.jobNo ?? "").trim();
-  if (obraCC) {
-    const err = await ponerCentroCosto(cid, String(po.id ?? ""), obraCC);
-    if (err) avisoCC = `No se le pudo poner el Centro de Costo ${obraCC} al pedido ${po.number ?? ""} (${err}): en BC no va a entrar al circuito de aprobación.`;
-  }
-  return { number: po.number ?? "", id: po.id ?? "", omitidas, creadas, lineError, cargoError, cargosCreados, avisoCC };
 }
 
 // Raíz OData V4 (para los web services de codeunit custom, p.ej. AdelantePO).
@@ -3546,7 +3401,7 @@ export async function itemsBloqueadosDeLineas(lineas: Pick<LineaReplaceBc, "tipo
 //   "sin-pedido"   → BC contestó y NO tiene ese pedido. Ojo: en una orden COMPLETADA
 //                    esto es NORMAL (al registrarlo todo, BC borra el pedido), y por
 //                    eso quien llama tiene que mirar el estado de la orden antes de
-//                    gritar. Ver `chequeoAplica`.
+//                    gritar (lo hace components/orden-detalle.tsx con `ordenCerrada`).
 //   "sin-lectura"  → no se pudo leer BC (caído, sin permiso, API no publicada). NO
 //                    es lo mismo que "está mal": no se afirma nada.
 export type EstadoChequeoBc = "ok" | "desalineado" | "sin-pedido" | "sin-lectura";
@@ -4501,17 +4356,6 @@ export async function verificarLineasPosteables(
     }
   }
   return { ok: problemas.length === 0, problemas, verificado: true, bc };
-}
-
-// ¿Tiene sentido gritar por este chequeo, según el estado de la orden?
-// En una orden COMPLETADA que BC ya borró no hay nada roto: Purch.-Post borra el
-// pedido cuando se recibió y facturó todo. Decirle a esa orden "BC no tiene el
-// pedido" es el falso positivo que hizo que nadie mirara el aviso cuando SÍ estaba
-// roto (CP-005172 lo mostraba, y era ruido).
-export function chequeoAplica(estado: EstadoChequeoBc, estadoOrden: string): boolean {
-  if (estado === "ok" || estado === "sin-lectura") return false;
-  if (estado === "sin-pedido") return estadoOrden !== "completado";
-  return true;   // "desalineado" importa siempre: la plata ya no cuadra
 }
 
 export type BcFacturaProveedor = {

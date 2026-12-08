@@ -21,7 +21,6 @@ import type { Orden } from "./types.ts";
 export const MOV_PDF = "pdf_proveedor";          // bajó el PDF: la orden salió
 export const MOV_ENVIADA = "enviada_proveedor";  // la marcó a mano (la mandó por WhatsApp, la volvió a mandar)
 export const MOV_DESHECHO = "envio_deshecho";    // se equivocó de fila y quitó la marca
-export const TIPOS_ENVIO = [MOV_PDF, MOV_ENVIADA, MOV_DESHECHO];
 
 // Un SELLO es "la última vez que pasó X", comprimido en un solo texto para poder
 // traerlo con un GROUP BY en vez de una consulta por orden (el bootstrap trae

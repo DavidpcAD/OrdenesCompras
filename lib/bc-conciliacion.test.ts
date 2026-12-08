@@ -7,7 +7,7 @@
 //   npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cotejarLineas, claveLinea, lineasRecibidasDeOrden, proveedoresAjenos, documentosAjenos, type LineaApp, type LineaBc } from "./bc-conciliacion.ts";
+import { cotejarLineas, claveLinea, proveedoresAjenos, documentosAjenos, type LineaApp, type LineaBc } from "./bc-conciliacion.ts";
 
 const app = (p: Partial<LineaApp> = {}): LineaApp => ({
   id: "1", tipo: "articulo", itemNo: "M06-0116", variantCode: "",
@@ -175,16 +175,6 @@ test("lo que falta en BC se reporta primero, y dentro de eso la plata más grand
   const r = cotejarLineas(orden, pedido);
   assert.deepEqual(r.diferencias.map((d) => d.itemNo), ["B", "A", "C"]);
   assert.equal(r.diferencias[2].clase, "precio");
-});
-
-test("lineasRecibidasDeOrden deja solo lo efectivamente recibido, con esa cantidad", () => {
-  const lineas = [
-    { ...app({ id: "1", cantidad: 10 }), cantidadRecibida: 4 },
-    { ...app({ id: "2", itemNo: "M06-0040", cantidad: 5 }), cantidadRecibida: 0 },
-  ];
-  const r = lineasRecibidasDeOrden(lineas);
-  assert.equal(r.length, 1);
-  assert.equal(r[0].cantidad, 4);
 });
 
 // ── El proveedor de los documentos registrados ───────────────────────────────

@@ -29,13 +29,6 @@ export type PrecioRef = {
 
 const norm = (u?: string) => (u ?? "").trim().toUpperCase();
 
-// La unidad con la que hay que pedirle al proveedor. Sin dato de BC se respeta lo
-// que ya traía la línea: nunca se inventa una unidad.
-export function unidadDeCompra(u: UnidadItem | undefined, guardada = ""): string {
-  const compra = norm(u?.compra);
-  return compra || norm(guardada) || "";
-}
-
 // ¿Se corrige la unidad que quedó guardada en la línea?
 //
 // Solo cuando la guardada es exactamente la BASE y BC compra en otra unidad: esa

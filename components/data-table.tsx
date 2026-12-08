@@ -168,7 +168,7 @@ export function DataTable<T>({
   // sesión a propósito: no se arrastra a mañana ni a otra pestaña. Es distinto de las
   // "Vistas" (esas se guardan a mano y viven en la base).
   const claveEstado = `adelante_oc_tabla_${tablaKey}`;
-  // En qué visita a la pantalla estamos. Se pregunta por ruta y no con `visitaActual()`
+  // En qué visita a la pantalla estamos. Se pregunta por ruta y no al registro (`registroNav().n`)
   // porque el AppShell anota el cambio de pantalla en un efecto, o sea DESPUÉS de que
   // esta tabla se pintó: el contador todavía trae la pantalla anterior.
   const ruta = usePathname();

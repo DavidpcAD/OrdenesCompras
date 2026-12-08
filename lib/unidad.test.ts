@@ -5,21 +5,10 @@
 //   npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { unidadDeCompra, unidadCorregida, equivalencia, equivalenciaDeUnidad, precioEnUnidad, precioEntreUnidades, cantidadEntreUnidades, codigoDeItem, opcionesDeUnidad, mismaMoneda } from "./unidad.ts";
+import { unidadCorregida, equivalencia, equivalenciaDeUnidad, precioEnUnidad, precioEntreUnidades, cantidadEntreUnidades, codigoDeItem, opcionesDeUnidad, mismaMoneda } from "./unidad.ts";
 
 const adhesivo = { base: "GR", compra: "EST", factor: 255000 };
 const casco = { base: "UND", compra: "UND", factor: 1 };
-
-test("unidadDeCompra: manda la de compra de BC", () => {
-  assert.equal(unidadDeCompra(adhesivo, "GR"), "EST");
-  assert.equal(unidadDeCompra(casco, "UND"), "UND");
-});
-
-test("unidadDeCompra: sin dato de BC respeta la unidad guardada, no inventa", () => {
-  assert.equal(unidadDeCompra(undefined, "SACO"), "SACO");
-  assert.equal(unidadDeCompra({ base: "", compra: "" }, "SACO"), "SACO");
-  assert.equal(unidadDeCompra(undefined, ""), "");
-});
 
 test("unidadCorregida: la línea que heredó la base pasa a la unidad de compra", () => {
   assert.equal(unidadCorregida("GR", adhesivo), "EST");

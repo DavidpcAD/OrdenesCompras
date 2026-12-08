@@ -203,7 +203,6 @@ lib/
 | PATCH | `/api/notas-credito/[id]` | Marcar acreditada / reabrir |
 | GET | `/api/movimientos?entidad=&id=` | Bitácora de un documento |
 | GET / POST | `/api/vistas`, `/api/vistas/[id]` | Vistas de tabla guardadas por usuario |
-| GET | `/api/matriz`, `/api/clasificaciones`, `/api/mi-etapa` | Matriz obra×clasificación y WBS |
 | GET | `/api/bc/vendors\|items\|almacenes\|obras\|itemcharges\|variants\|existencias\|jobtasks\|lastprice` | Catálogos de BC |
 | GET | `/api/bc/orden-totales`, `/api/bc/recepciones-registradas` | Totales del pedido / líneas de recepción registradas |
 | POST | `/api/bc/registrar`, `/api/bc/recibir`, `/api/bc/facturar-recibido` | Registrar en BC (recibir + facturar / solo recibir / facturar lo recibido) |
@@ -236,9 +235,9 @@ como variables `--ds-*`, con tokens semánticos (`--ds-bg`, `--ds-surface`, `--d
 
 ## Decisiones pendientes (no las tomé yo)
 
-- **`/api/vistas` y `/api/plantillas`** reciben el usuario por query/body. En vistas el
-  borrado exige que coincida el dueño (`WHERE id=@id AND usuario=@usuario`), pero conociendo
-  el nombre de alguien se pueden listar/borrar sus vistas; `deletePlantilla` no valida dueño.
+- **`/api/vistas`** recibe el usuario por query/body. El borrado exige que coincida el dueño
+  (`WHERE id=@id AND usuario=@usuario`), pero conociendo el nombre de alguien se pueden
+  listar/borrar sus vistas.
   Son preferencias, no datos del negocio — pendiente decidir si vale atarlo a la sesión (ojo:
   si el nombre guardado no coincide exactamente, alguien podría "perder" sus vistas).
 - **`bcHealth()`** (`/api/bc/health`, con sesión) devuelve un bloque de diagnóstico con el
@@ -262,13 +261,8 @@ como variables `--ds-*`, con tokens semánticos (`--ds-bg`, `--ds-surface`, `--d
   pedido.
 - **Inventarios / pestaña Proveedores de Compras**: dependen de endpoints de BC (existencias
   por ubicación y Job Tasks) y del mapeo obra→almacén.
-- **Rutas sin consumidor en esta app** (las pantallas que las usaban eran de Ingeniería, que
-  se movió a Producción): `/api/plantillas`, `/api/matriz`, `/api/clasificaciones` y
-  `/api/mi-etapa`, con sus funciones en `repo.ts`. No las borré por si Ingeniería vuelve acá;
-  si se decide que no, se pueden eliminar junto con su CSS (`.tpl-card__*`, popup de
-  plantillas).
-- **`/api/bc/ordenes` (POST) tampoco tiene consumidor**, y esta sí escribe: crea un Pedido
-  directo en Business Central con `bcCrearPedido`, que quedó de antes de que el pedido se
-  creara al enviar a aprobación (hoy lo hace `/api/ordenes/[id]` con `bcCrearPedidoAbierto`).
-  Ya se le puso regla de rol —era de cualquiera con sesión—, pero lo que corresponde es
-  borrar la ruta y la función: nadie las llama y crean documentos en BC.
+- **Código muerto borrado (dic 2026, IT-2063)**: las rutas de Ingeniería que se mudaron a
+  Producción (`/api/plantillas`, `/api/matriz`, `/api/clasificaciones`, `/api/mi-etapa`,
+  `/api/mis-obras`) con sus funciones de `repo.ts` y su CSS, y `/api/bc/ordenes` (POST), que
+  creaba un pedido directo en BC con `bcCrearPedido` sin que ninguna pantalla la llamara. Si
+  algo de eso vuelve, está en el historial de git.

@@ -348,21 +348,6 @@ export function cotejarLineas(
   };
 }
 
-// ── Cotejo contra lo que BC REGISTRÓ (no contra el pedido) ────────────────────
-// Cuando la orden ya se completó, BC borra el pedido de compra: no queda contra qué
-// comparar. Lo que sí queda son los documentos registrados (factura de compra,
-// recepción). Esta variante compara lo que la app dice que recibió/facturó contra
-// las líneas del documento registrado en BC.
-//
-// Se compara con la MISMA función: lo registrado tiene la misma forma (artículo,
-// variante, cantidad, precio). La diferencia es qué se le pasa como "app": no la
-// orden entera, sino lo efectivamente recibido.
-export function lineasRecibidasDeOrden(lineas: (LineaApp & { cantidadRecibida?: number })[]): LineaApp[] {
-  return (lineas ?? [])
-    .filter((l) => esLineaCotejable(l) && (Number(l.cantidadRecibida) || 0) > 0)
-    .map((l) => ({ ...l, cantidad: Number(l.cantidadRecibida) || 0 }));
-}
-
 // ── ¿A NOMBRE DE QUIÉN quedaron los documentos registrados? ──────────────────
 // Devuelve los proveedores que aparecen en las líneas registradas y NO son el de
 // la orden. Lista vacía = no hay nada que objetar (o BC no dijo de quién era, que
