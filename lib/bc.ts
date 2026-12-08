@@ -3465,6 +3465,37 @@ export function explicarFechaFueraDeRangoBc(postingDate = ""): string {
     + `sobre el de la empresa. Reintentar con la MISMA fecha va a dar siempre lo mismo. Nada se guardó.`;
 }
 
+// ── BUSINESS CENTRAL EN MANTENIMIENTO ────────────────────────────────────────
+//
+// 26 nov 2026, 12:03: Bodega intentó registrar una factura tres veces en el mismo
+// minuto y las tres recibió el JSON crudo de BC —`503 {"code":"Upgrade","message":
+// "Tenant under maintenance…"}`— debajo de un "queda por recibir para reintentar".
+// Microsoft estaba actualizando el tenant: reintentar SÍ sirve, pero dentro de un
+// rato, no en el segundo siguiente. Eso es lo que el aviso tiene que decir.
+//
+// Solo el 503 (y el texto de mantenimiento): ahí BC no llegó a procesar nada. Un
+// 502/504 o un tope de espera NO entran acá a propósito: es la pasarela la que dejó
+// de esperar, y BC pudo haber registrado igual — esos siguen al diagnóstico, que
+// pregunta si la factura quedó allá antes de dejar reintentar.
+const BC_EN_MANTENIMIENTO = /tenant under maintenance|maintenance type|"code"\s*:\s*"Upgrade"|\bBC (?:[a-z-]+ )?503\b/i;
+
+export function bcEnMantenimiento(textoDelError: string): boolean {
+  return BC_EN_MANTENIMIENTO.test(textoDelError ?? "");
+}
+
+const NADA_SE: Record<"registrar" | "recibir" | "facturar", string> = {
+  registrar: "No se registró nada",
+  recibir: "No se recibió nada",
+  facturar: "No se facturó nada",
+};
+
+/** Sin punto final: el toast le agrega "La orden queda por recibir para reintentar". */
+export function explicarBcEnMantenimiento(accion: "registrar" | "recibir" | "facturar"): string {
+  return `Business Central no está disponible en este momento: Microsoft lo tiene en mantenimiento. `
+    + `${NADA_SE[accion]}, ni allá ni acá. Esperá unos minutos y volvé a intentar; `
+    + `si después de una hora sigue igual, avisale a TI`;
+}
+
 export type BcPedidoEstado = "existe" | "no-existe" | "sin-respuesta";
 
 // ¿Existe el pedido de compra en BC? Distingue "no está" de "BC no contesta",
