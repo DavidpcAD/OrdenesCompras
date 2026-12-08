@@ -15,7 +15,8 @@ import { comprimirFoto, pesoLegible } from "@/lib/foto";
 import type { FotoComprimida } from "@/lib/foto";
 import type { MotivoNC, OrdenLinea } from "@/lib/types";
 import type { MotivoRevision } from "@/lib/helpers";
-import type { ComprobanteDeFactura } from "@/lib/enlace-factura";
+import { AvisoContraComprobante, useComprobanteDeFactura } from "@/components/contra-comprobante";
+import { contraComprobante, puedeAceptar, textoDiferencia, type DescuadreAceptado } from "@/lib/contra-comprobante";
 import { explicarFacturaYaUsada, queHacerConFacturaYaUsada, tituloFacturaYaUsada } from "@/lib/factura-ajena";
 import { faltaParaRegistrar, unirConY } from "@/lib/falta-para-registrar";
 
@@ -129,27 +130,11 @@ export default function RegistrarFacturaPage() {
   // misma tecleó — Contabilidad, nov 2026: con una fecha que no era la de la factura, la
   // pantalla igual decía que coincidía. Se busca un rato después de dejar de escribir,
   // no en cada tecla; si no aparece (o aparecen dos), no se dice nada.
-  const [comprobante, setComprobante] = useState<ComprobanteDeFactura | null>(null);
-  useEffect(() => {
-    setComprobante(null);
-    const n = numeroFactura.trim();
-    if (n.replace(/\D/g, "").replace(/^0+/, "").length < 4 || !orden) return;
-    const ctl = new AbortController();
-    const t = setTimeout(async () => {
-      try {
-        const q = new URLSearchParams({
-          numero: n,
-          proveedor: orden.proveedorNombre ?? "",
-          proveedorNo: orden.proveedorNo || orden.proveedorId || "",
-        });
-        const r = await fetch(`/api/vigilancia/comprobante?${q}`, { cache: "no-store", signal: ctl.signal });
-        if (!r.ok) return;
-        const j = await r.json();
-        setComprobante(j?.comprobante ?? null);
-      } catch { /* es una ayuda: si falla, la pantalla sigue igual */ }
-    }, 450);
-    return () => { clearTimeout(t); ctl.abort(); };
-  }, [numeroFactura, orden?.proveedorNombre, orden?.proveedorNo, orden?.proveedorId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [comprobante, setComprobante] = useComprobanteDeFactura(numeroFactura,
+    orden ? { nombre: orden.proveedorNombre ?? "", codigo: orden.proveedorNo || orden.proveedorId || "" } : null);
+  // El motivo que dio quien registra cuando el total no cuadra con ese comprobante
+  // (ver components/contra-comprobante.tsx). Viaja al servidor, que lo vuelve a revisar.
+  const [descuadreAceptado, setDescuadreAceptado] = useState<DescuadreAceptado | null>(null);
   const [preview, setPreview] = useState(false);
   const [guardando, setGuardando] = useState(false);
   // Confirmación de lo que pasó en BC: stock antes → después (inventario) y el
@@ -366,10 +351,17 @@ export default function RegistrarFacturaPage() {
   );
   const totalConIva = totalFactura + ivaFactura;
   const algoRecibido = recibibles.some((l) => Number(recibir[l.id] || 0) > 0);
+  // EL TOTAL CONTRA EL PAPEL: lo que va a quedar en BC contra el XML que mandó el
+  // proveedor al correo. Si no cuadra, el botón se apaga hasta que alguien que pueda
+  // diga por qué (lib/contra-comprobante.ts); el servidor lo vuelve a revisar igual.
+  const contraXml = algoRecibido ? contraComprobante(comprobante, totalConIva, orden?.currencyCode) : null;
+  const contraCorreo = !contraXml || contraXml.cuadra ? null
+    : !puedeAceptar(contraXml.diferencia, role) ? "no_cuadra" as const
+    : descuadreAceptado ? null : "falta_motivo" as const;
   // Lo que le falta a la factura para poder registrarla. Apaga el botón Y se muestra
   // debajo: antes el botón se ponía gris sin decir por qué (Bodega, nov 2026, con el
   // N.º de factura vacío arriba de todo, fuera de la pantalla).
-  const falta = faltaParaRegistrar({ algoRecibido, numeroFactura, tarjetaOn, tarjeta, dimCode, dimValue });
+  const falta = faltaParaRegistrar({ algoRecibido, numeroFactura, tarjetaOn, tarjeta, dimCode, dimValue, contraCorreo });
   const irANumeroFactura = () => {
     const el = document.getElementById("numero-factura-proveedor") as HTMLInputElement | null;
     if (!el) return;
@@ -582,6 +574,10 @@ export default function RegistrarFacturaPage() {
           // Pago con tarjeta (Contabilidad, cualquier orden): forma de pago + dimensión que
           // el servidor le pone al pedido ANTES de postear (ver /api/bc/registrar). Solo si está marcado.
           tarjeta: tarjetaOn && esContabilidad ? { paymentMethodCode: tarjeta, dimCode, dimValueCode: dimValue } : undefined,
+          // Para el freno contra el comprobante del correo: el total que se ve en
+          // pantalla y, si no cuadra, por qué (ver lib/freno-comprobante.ts).
+          totalConIva: Math.round(totalConIva * 100) / 100,
+          descuadreAceptado: descuadreAceptado ?? undefined,
         }),
       });
       const d = await r.json().catch(() => ({} as any));
@@ -594,6 +590,16 @@ export default function RegistrarFacturaPage() {
         aviso = ` · registrada en BC (${posted || "OK"})`; bcOk = true;
         if (d.recepcionId) recepcionYa = String(d.recepcionId);
         errorLocal = String(d.errorLocal ?? "");
+      }
+      else if (d?.frenoComprobante) {
+        // El total no cuadra con la factura del correo y la pantalla no lo había visto
+        // (la búsqueda no llegó a tiempo): se pone el comprobante que encontró el
+        // servidor y el aviso aparece solo, con lo que hay que hacer.
+        if (d.comprobante) setComprobante(d.comprobante);
+        toast(String(d.error ?? "El total no cuadra con la factura que llegó al correo.").split("\n")[0], "error");
+        setTimeout(() => document.getElementById("contra-correo")?.scrollIntoView({ block: "center" }), 50);
+        setGuardando(false);
+        return;
       }
       else if (d?.frenoLineas || d?.frenoEncabezado || d?.frenoDimensiones || d?.frenoConfigBc || d?.frenoFichaBc || d?.frenoFechaBc || d?.frenoPrecio || d?.frenoTarjeta) {
         // El servidor comprobó contra BC que esto NO se puede registrar: las líneas
@@ -1419,6 +1425,12 @@ export default function RegistrarFacturaPage() {
           )}
         </Card>
 
+        {contraXml && (
+          <div className="mt-6">
+            <AvisoContraComprobante id="contra-correo" c={contraXml} rol={role} onAceptado={setDescuadreAceptado} />
+          </div>
+        )}
+
         <div className="row row--between wrap gap-4 mt-6" style={{ alignItems: "flex-end" }}>
           <div className="totals" style={{ minWidth: 320 }}>
             <div className="totals__row"><span>Subtotal recibido</span><span>{money(subtotalRecibido, orden.currencyCode)}</span></div>
@@ -1602,6 +1614,11 @@ export default function RegistrarFacturaPage() {
             <p className="ds-label">Factura del proveedor <span className="ds-strong">{orden.proveedorNombre ?? prov?.nombre}</span> por:</p>
             <h2 className="ds-heading" style={{ margin: "8px 0 4px" }}>{money(totalConIva, orden.currencyCode)}</h2>
             <p className="ds-body-sm ds-muted" style={{ margin: "0 0 16px" }}>Subtotal {money(totalFactura, orden.currencyCode)} + IVA {money(ivaFactura, orden.currencyCode)}</p>
+            {contraXml && !contraXml.cuadra && (
+              <p className="ds-body-sm bz-nocuadra" style={{ margin: "-8px 0 16px" }}>
+                No cuadra con la factura del correo ({money(contraXml.comprobante.total, orden.currencyCode)}): {textoDiferencia(contraXml)} en BC.
+              </p>
+            )}
             <div className="col gap-3" style={{ borderTop: "1.5px solid var(--ds-color-gray-100)", paddingTop: 12 }}>
               {recibibles.filter((l) => Number(recibir[l.id] || 0) > 0).sort((a, b) => a.descripcion.localeCompare(b.descripcion, "es")).map((l) => (
                 <div key={l.id} className="row row--between gap-4" style={{ alignItems: "baseline" }}>

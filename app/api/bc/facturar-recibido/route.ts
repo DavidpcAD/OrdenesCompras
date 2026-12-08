@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { bcEnMantenimiento, explicarBcEnMantenimiento, bcFacturarRecibido, reponerLanzamientoTrasFallo, type EstadoBcPedido, verificarLineasPosteables, frenoRegistroActivo, conflictoDeDimensiones, explicarConflictoDimensiones, faltaConfigContable, explicarFaltaConfigContable, campoVacioEnBc, explicarCampoVacioEnBc, fechaFueraDeRangoBc, explicarFechaFueraDeRangoBc } from "@/lib/bc";
 import { frenarPorEncabezado } from "@/lib/freno-encabezado";
 import { frenarPorPrecio } from "@/lib/freno-precio";
+import { anotarAceptado, frenarPorComprobante } from "@/lib/freno-comprobante";
 import { actor, exigirSesion } from "@/lib/actor";
 import type { Role } from "@/lib/types";
 import { marcarFacturadaTrasBc, parcialValido } from "@/lib/guardado-tras-bc";
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
   // El body se lee FUERA del try porque el catch necesita el `orderNo` para poder
   // decir de qué pedido habla el error (adentro quedaba fuera de alcance).
   const cuerpo = await req.json().catch(() => ({} as any));
-  const { orderNo, vendorInvoiceNo, lineas, ordenId, vendorNo } = cuerpo ?? {};
+  const { orderNo, vendorInvoiceNo, lineas, ordenId, vendorNo, totalConIva, descuadreAceptado } = cuerpo ?? {};
   // FECHA DE REGISTRO. A diferencia de los otros dos codeunits, el de "facturar lo
   // recibido" (AdelantePO_PostInvoiceOfReceived) tiene el parámetro tipado como Date y
   // OData RECHAZA el string vacío: "Cannot convert the literal '' to the expected type
@@ -88,9 +89,17 @@ export async function POST(req: Request) {
     // Quién factura, de la cookie firmada (ver lib/actor.ts): sobrescribe en el pedido
     // el nombre que dejó la recepción, porque es este registro el que crea el consumo.
     quien = await actor(cuerpo);
+    // FRENO 4 — EL PAPEL: el total que va a quedar en BC contra el XML del proveedor
+    // en el buzón. Ver lib/contra-comprobante.ts.
+    const frenoXml = await frenarPorComprobante({
+      orden: frenoProv.orden, numeroFactura: vendorInvoiceNo, totalConIva,
+      aceptado: descuadreAceptado, rol: quien.rol, accion: "facturar",
+    }).catch(() => null);   // el freno nunca puede tumbar un registro por su cuenta
+    if (frenoXml && "freno" in frenoXml) return NextResponse.json(frenoXml.freno, { status: 409 });
     const postedNo = await bcFacturarRecibido(orderNo, vendorInvoiceNo, lineas ?? [], postingDate, quien.usuario);
     // La factura ya está registrada en BC: la recepción se marca facturada acá mismo.
     const guardado = await marcarFacturadaTrasBc(cuerpo?.facturar, quien, undefined, postedNo);
+    await anotarAceptado(frenoXml, ordenId, quien);
     return NextResponse.json({ ok: true, postedNo, ...guardado });
   } catch (e: any) {
     const error = String(e?.message ?? e);

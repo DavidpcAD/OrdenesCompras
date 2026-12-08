@@ -10,6 +10,8 @@ import { LineasDeRecepcion } from "@/components/lineas-recepcion";
 import { PanelOrdenRevision, totalesDeRecepcion } from "@/components/panel-orden-revision";
 import { OtrasEnRevision } from "@/components/otras-en-revision";
 import { NoLlegoDialogo } from "@/components/no-llego-dialogo";
+import { AvisoContraComprobante, useComprobanteDeFactura } from "@/components/contra-comprobante";
+import { contraComprobante, puedeAceptar, type DescuadreAceptado } from "@/lib/contra-comprobante";
 import { useStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import { cuenta, money, formatDate, formatDateTime, juntarLineasDeRecepcion, leerNotaRevision, lineasDeRecepcion, MARCA_DESDE_REVISION, num, numeroOrden, ordenPedidos, precioUnit, todayISO, type CantidadFacturada } from "@/lib/helpers";
@@ -256,7 +258,7 @@ export default function ArchivoPage() {
 }
 
 function ArchivoContenido() {
-  const { ordenes, recepciones, proveedores, movimientos, facturarRecepcion, juntarRecepciones, recepcionNoLlego, modoApi, recargar } = useStore();
+  const { ordenes, recepciones, proveedores, movimientos, facturarRecepcion, juntarRecepciones, recepcionNoLlego, modoApi, recargar, role } = useStore();
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
@@ -361,6 +363,17 @@ function ArchivoContenido() {
     }
     return { sub: r2(sub), iva: r2(iva), lineas, restoLineas, restoSub: r2(restoSub), cur: o?.currencyCode, detalle };
   }, [facObj, cant, ordenes]);
+  // EL TOTAL CONTRA EL PAPEL: el comprobante que el proveedor mandó al correo con ese
+  // N.º, contra el total con IVA que se va a registrar. Antes la revisión le pedía a la
+  // persona comparar a ojo; ahora lo compara la app y, si no cuadra, pide el motivo
+  // (lib/contra-comprobante.ts). El servidor lo vuelve a revisar igual.
+  const ordenFac = facObj ? ordenDe(facObj) : undefined;
+  const [comprobanteFac, setComprobanteFac] = useComprobanteDeFactura(facObj ? numFac : "",
+    ordenFac ? { nombre: ordenFac.proveedorNombre ?? "", codigo: ordenFac.proveedorNo || ordenFac.proveedorId || "" } : null);
+  const [descuadreFac, setDescuadreFac] = useState<DescuadreAceptado | null>(null);
+  const totalFac = cuentaFactura ? Math.round((cuentaFactura.sub + cuentaFactura.iva) * 100) / 100 : 0;
+  const contraFac = cuentaFactura && cuentaFactura.lineas > 0 ? contraComprobante(comprobanteFac, totalFac, cuentaFactura.cur) : null;
+  const bloqueaFac = !!contraFac && !contraFac.cuadra && (!puedeAceptar(contraFac.diferencia, role) || !descuadreFac);
   // "NO LLEGÓ" (ver NoLlegoDialogo): la recepción de la que se abrió el diálogo.
   const [noLlegoId, setNoLlegoId] = useState<string | null>(null);
   const noLlegoRec = noLlegoId ? enRevision.find((r) => r.id === noLlegoId) ?? null : null;
@@ -459,10 +472,21 @@ function ArchivoContenido() {
               // Con una factura parcial viaja el corte: el servidor lo revisa ANTES de
               // facturar en BC y, ya facturado, parte la recepción en la misma llamada.
               facturar: modoApi ? { idRecepcionCompra: Number(rec.id), numeroFactura: numFac.trim(), parcial, fechaFactura: fechaFac } : undefined,
+              // Para el freno contra el comprobante del correo (lib/freno-comprobante.ts).
+              totalConIva: totalFac,
+              descuadreAceptado: descuadreFac ?? undefined,
             }),
           });
           const d = await r.json().catch(() => ({}));
           if (r.ok) { aviso = ` · registrada en BC (${d.postedNo ?? "OK"})`; yaFacturada = !!d.facturada; }
+          else if (d.frenoComprobante) {
+            // No cuadra con la factura del correo y acá no se había visto: se pone el
+            // comprobante que encontró el servidor y el aviso aparece en la revisión.
+            if (d.comprobante) setComprobanteFac(d.comprobante);
+            toast(String(d.error ?? "El total no cuadra con la factura que llegó al correo.").split("\n")[0], "error");
+            setGuardando(false);
+            return;
+          }
           else { error = String(d.error ?? `BC ${r.status}`); freno = !!(d.frenoDimensiones || d.frenoEncabezado || d.frenoLineas || d.frenoConfigBc || d.frenoFichaBc || d.frenoPrecio || d.frenoParcial); }
         } catch (e: any) { error = `Business Central no está disponible (${String(e?.message ?? e)})`; }
         if (error) {
@@ -768,7 +792,7 @@ function ArchivoContenido() {
             <Modal wide title={`Revisá antes de registrar · ${o ? numeroOrden(o) : ""}`} onClose={() => { if (!guardando) setFacObj(null); }}
               footer={<>
                 <Button variant="outline" onClick={() => setRevisar(false)} disabled={guardando}>Volver</Button>
-                <Button variant="green" loading={guardando} onClick={() => void confirmarFactura()}>{guardando ? "Registrando en BC…" : "Sí, registrar en BC"}</Button>
+                <Button variant="green" loading={guardando} disabled={bloqueaFac} onClick={() => void confirmarFactura()}>{guardando ? "Registrando en BC…" : "Sí, registrar en BC"}</Button>
               </>}>
               <p className="ds-body-sm" style={{ marginTop: 0 }}>
                 Esto registra la factura en <span className="ds-strong">Business Central</span>: crea la factura de compra y la
@@ -809,9 +833,16 @@ function ArchivoContenido() {
                 <div className="panel-orden__fila"><span className="ds-muted">IVA</span><span className="ds-num">{money(cuentaFactura.iva, cur)}</span></div>
                 <div className="panel-orden__fila panel-orden__fila--total"><span>Total con IVA</span><span className="ds-num">{money(cuentaFactura.sub + cuentaFactura.iva, cur)}</span></div>
               </div>
-              <p className="ds-body-sm ds-muted" style={{ margin: "8px 0 0" }}>
-                Compará el total con IVA con el “Total” de la factura del proveedor. Si no coincide, volvé y revisá las cantidades.
-              </p>
+              {contraFac ? (
+                <div style={{ marginTop: 12 }}>
+                  <AvisoContraComprobante c={contraFac} rol={role} onAceptado={setDescuadreFac} accion="facturar" />
+                </div>
+              ) : (
+                <p className="ds-body-sm ds-muted" style={{ margin: "8px 0 0" }}>
+                  Compará el total con IVA con el “Total” de la factura del proveedor. Si no coincide, volvé y revisá las cantidades.
+                  {" "}La app no encontró en el correo una sola factura de este proveedor con ese N.º, así que no la puede comparar sola.
+                </p>
+              )}
             </Modal>
           );
         })()}
