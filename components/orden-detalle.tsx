@@ -633,7 +633,7 @@ export function OrdenDetalle({
                         <td>{formatDate(r.fechaFactura)}</td>
                         <td>{formatDate(r.fechaRegistro)}</td>
                         {/* A dónde fue el material de ESTA factura: a una obra (al almacén
-                            de la obra, para liquidar con boleta) o al almacén. Una factura puede
+                            de la obra, que se liquida a su tarea al recibirlo) o al almacén. Una factura puede
                             traer las dos cosas; el detalle de abajo lo abre por línea. */}
                         <td className="ds-body-sm">{(() => {
                           const d = destinoDeRecepcion(r, orden);
@@ -704,7 +704,7 @@ export function OrdenDetalle({
                                           para una obra y cuál entró al almacén. No dice si
                                           se consumió: hasta el 9 dic 2026 el artículo de
                                           obra se consumía al registrar; desde ahí entra al
-                                          almacén de la obra y se liquida con boleta. */}
+                                          almacén de la obra y la app lo liquida a la tarea al recibirlo. */}
                                       {ol && (ol.proyecto
                                         ? <div className="ds-body-sm ds-muted">Para la obra <span className="ds-strong">{ol.proyecto}</span>{ol.taskNo ? ` · tarea ${ol.taskNo}` : ""}</div>
                                         : <div className="ds-body-sm ds-muted">Entró al almacén <span className="ds-strong">{ol.almacen || "—"}</span></div>)}

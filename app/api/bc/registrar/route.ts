@@ -7,6 +7,7 @@ import { actor, exigirSesion } from "@/lib/actor";
 import type { Role } from "@/lib/types";
 import { guardarRecepcionTrasBc } from "@/lib/guardado-tras-bc";
 import { anotarFalloDeBc } from "@/lib/fallo-posteo";
+import { liquidarTrasRecepcion } from "@/lib/liquidar-obra-tras-bc";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -118,7 +119,13 @@ export async function POST(req: Request) {
     // no se registró: lo único que queda por saber es si además se pudo guardar acá.
     const guardado = await guardarRecepcionTrasBc(cuerpo?.recepcion, postedNo, quien, ordenId);
     await anotarAceptado(frenoXml, ordenId, quien);
-    return NextResponse.json({ ok: true, postedNo, ...guardado });
+    // CONSUMO DIRECTO: el artículo de obra entró al almacén de la obra (sin Proyecto en
+    // la línea, regla de Contabilidad) y acá se liquida a su obra y tarea con la misma
+    // operación de Boletas. Nunca tumba el registro. Ver lib/liquidar-obra.ts.
+    const liquidacion = await liquidarTrasRecepcion({
+      orden: frenoProv.orden, orderNo: String(orderNo ?? ""), postingDate: String(postingDate ?? ""), quien,
+    });
+    return NextResponse.json({ ok: true, postedNo, ...guardado, ...(liquidacion ? { liquidacion } : {}) });
   } catch (e: any) {
     const error = String(e?.message ?? e);
     // RED DE ATRÁS — el posteo pudo des-lanzar el pedido en BC sin que la app se

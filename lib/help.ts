@@ -171,7 +171,7 @@ const ORDEN_EDITAR: HelpEntry = {
     "Agregá o quitá líneas y corregí cantidades y precios.",
     "Con “+ De solicitudes” le sumás a esta orden líneas de solicitud que quedaron pendientes por ordenar (la que faltó de esta misma solicitud, o material de otra que se le pueda sumar al proveedor).",
     "Con “Agregar artículo suelto” metés un material del catálogo que nadie solicitó (la orden se reabrió y le falta una línea, por ejemplo). Esa línea queda marcada como Manual y no descuenta saldo de ninguna solicitud.",
-    "En la columna Destino, tocá “Cambiar obra/tarea” (o “Asignar obra”) para corregir a qué obra se carga la línea y con qué tarea. Con obra, el material entra al almacén de la obra y se liquida a la tarea con boleta; sin obra entra al almacén de recepción.",
+    "En la columna Destino, tocá “Cambiar obra/tarea” (o “Asignar obra”) para corregir a qué obra se carga la línea y con qué tarea. Con obra, el material entra al almacén de la obra y, al registrarlo Bodega, se liquida solo a la tarea, como una boleta; sin obra entra al almacén de recepción.",
     "Revisá el total; guardá los cambios.",
     "Cuando esté lista, enviala a aprobación.",
   ],
@@ -235,7 +235,7 @@ const NUEVA: HelpEntry = {
   detalle: [
     "Se arma tomando líneas de solicitudes de Ingeniería.",
     "El precio que pongas es el costo unitario que se manda a Business Central.",
-    "La columna Destino muestra UNA sola cosa por línea: si el ingeniero la pidió como consumo directo, la obra y su tarea (el material entra al almacén de esa obra y se liquida a la tarea con boleta); si la pidió a almacén, el almacén / centro de costo que eligió. Una compra para stock no pide tarea.",
+    "La columna Destino muestra UNA sola cosa por línea: si el ingeniero la pidió como consumo directo, la obra y su tarea (el material entra al almacén de esa obra y, al recibirlo, se liquida solo a la tarea, como una boleta); si la pidió a almacén, el almacén / centro de costo que eligió. Una compra para stock no pide tarea.",
   ],
   pasos: [
     "Confirmá el proveedor (hereda términos y moneda), la moneda y el almacén de recepción.",
@@ -256,7 +256,7 @@ const DIRECTA: HelpEntry = {
   resumen: "Compra que no viene de una solicitud de Ingeniería.",
   detalle: [
     "Para comprar material que no pasó por una solicitud: agregás los artículos del catálogo directamente.",
-    "Cada línea puede ir a una obra (con su tarea) o quedarse sin obra. Sin obra el material entra al almacén de recepción y suma inventario; con obra, el material entra al almacén de esa obra y se liquida a la tarea con boleta, y un servicio se carga directo a la obra y su tarea. Así se compra un servicio para un proyecto sin pasar por Ingeniería.",
+    "Cada línea puede ir a una obra (con su tarea) o quedarse sin obra. Sin obra el material entra al almacén de recepción y suma inventario; con obra, el material entra al almacén de esa obra y al recibirlo se liquida solo a la tarea, como una boleta, y un servicio se carga directo a la obra y su tarea. Así se compra un servicio para un proyecto sin pasar por Ingeniería.",
   ],
   pasos: [
     "Elegí el proveedor (hereda términos y moneda), la moneda y el almacén de recepción.",
@@ -341,6 +341,7 @@ const RECIBIR: HelpEntry = {
   ],
   tips: [
     "Podés recibir parcial: registrás lo que llegó y la orden queda abierta para el resto.",
+    "El material de una obra con tarea (consumo directo) entra al almacén de la obra y la app lo liquida sola a esa tarea, como una boleta. Si BC no deja, el resumen lo dice y trae “Reintentar liquidación”.",
     "La foto se comprime en el teléfono antes de subirla: no consume datos ni llena la base.",
     "Usá “Vista previa” para revisar antes de registrar en BC (en la computadora).",
   ],

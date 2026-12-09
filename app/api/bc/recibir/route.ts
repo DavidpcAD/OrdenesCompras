@@ -6,6 +6,7 @@ import { actor, exigirSesion } from "@/lib/actor";
 import type { Role } from "@/lib/types";
 import { guardarRecepcionTrasBc } from "@/lib/guardado-tras-bc";
 import { anotarFalloDeBc } from "@/lib/fallo-posteo";
+import { liquidarTrasRecepcion } from "@/lib/liquidar-obra-tras-bc";
 import { faltaMotivoRevision } from "@/lib/helpers";
 
 export const runtime = "nodejs";
@@ -80,7 +81,14 @@ export async function POST(req: Request) {
     const receiptNo = await bcRecibir(orderNo, lineas ?? [], postingDate ?? "", quien.usuario);
     // El material ya entró en BC: la recepción se guarda acá en esta misma llamada.
     const guardado = await guardarRecepcionTrasBc(cuerpo?.recepcion, "", quien, ordenId);
-    return NextResponse.json({ ok: true, receiptNo, ...guardado });
+    // CONSUMO DIRECTO: lo que entró al almacén de la obra se liquida a su tarea apenas
+    // llega, aunque la factura quede en revisión (BC ajusta el costo al facturarla).
+    // Nunca tumba la recepción. Ver lib/liquidar-obra.ts.
+    const liquidacion = await liquidarTrasRecepcion({
+      orden: frenoProv.orden, orderNo: String(orderNo ?? ""), recepcionNo: receiptNo,
+      postingDate: String(postingDate ?? ""), quien,
+    });
+    return NextResponse.json({ ok: true, receiptNo, ...guardado, ...(liquidacion ? { liquidacion } : {}) });
   } catch (e: any) {
     const error = String(e?.message ?? e);
     // RED DE ATRÁS — el posteo pudo des-lanzar el pedido en BC sin que la app se

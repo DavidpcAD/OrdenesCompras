@@ -19,6 +19,7 @@ import { AvisoContraComprobante, useComprobanteDeFactura } from "@/components/co
 import { contraComprobante, puedeAceptar, textoDiferencia, type DescuadreAceptado } from "@/lib/contra-comprobante";
 import { explicarFacturaYaUsada, queHacerConFacturaYaUsada, tituloFacturaYaUsada } from "@/lib/factura-ajena";
 import { faltaParaRegistrar, unirConY } from "@/lib/falta-para-registrar";
+import { avisoDeLiquidacion, estadoDeLiquidacion, type EstadoLiq, type LiquidacionVista } from "@/lib/liquidacion-vista";
 
 // Una opción de BC (código + nombre) para los selects de "pago con tarjeta". Mismo
 // shape que OpcionBc de lib/bc.ts, acá local para no importar server-only al cliente.
@@ -27,9 +28,10 @@ type OpcionBc = { code: string; name: string };
 // Resumen que se muestra al terminar de registrar ("cómo quedó en BC").
 // `aInventario` es lo que DEBE subir el stock: la compra para almacén Y, desde el 9
 // dic 2026, el ARTÍCULO de una obra, que ya no viaja con Proyecto sino que entra al
-// almacén de la obra y se liquida después con boleta (ver `llevaProyectoEnBc` en
-// lib/bc.ts). `aObra` es solo el SERVICIO con obra: ese sí lleva Proyecto + Tarea y
-// BC lo carga a la obra al registrar, así que no hay stock que subir.
+// almacén de la obra (ver `llevaProyectoEnBc` en lib/bc.ts). `aObra` es lo que NO
+// sube el stock: el SERVICIO con obra (lleva Proyecto + Tarea y BC lo carga a la obra
+// al registrar) y el artículo de consumo directo que la app liquidó a su tarea en el
+// mismo registro (ver lib/liquidar-obra.ts).
 // OJO con las unidades: `antes`/`despues` los devuelve BC en la unidad BASE del
 // ítem (gramos), mientras que lo recibido está en la unidad de COMPRA de la línea
 // (estañones). Por eso se guarda el factor: sin convertir, el chequeo
@@ -37,8 +39,16 @@ type OpcionBc = { code: string; name: string };
 type InvItem = { itemNo: string; desc: string; antes: number | null; recibido: number; aInventario: number; aObra: number; despues?: number | null;
   unidad?: string; unidadBase?: string; factor?: number };
 // Lo que se compró PARA una obra. `alAlmacen`: artículo que entró al almacén de la
-// obra y queda para liquidar con boleta; si no, servicio cargado a la obra y su tarea.
-type ConsumoObra = { obra: string; obraNombre?: string; taskNo?: string; itemNo?: string; desc: string; unidad: string; cantidad: number; importe: number; alAlmacen: boolean };
+// obra; si no, servicio cargado a la obra y su tarea. `estadoLiq`: qué pasó con la
+// liquidación a la tarea (consumo directo, ver lib/liquidar-obra.ts); sin él, el
+// artículo queda en el almacén para liquidar con boleta (obra sin tarea).
+type ConsumoObra = { obra: string; obraNombre?: string; taskNo?: string; itemNo?: string; desc: string; unidad: string; cantidad: number; importe: number; alAlmacen: boolean;
+  tipo?: string; variantCode?: string; jobNo?: string; estadoLiq?: EstadoLiq; motivoLiq?: string };
+// Lo que va a la obra y por eso NO sube el stock: el servicio, y el artículo que se
+// liquidó a su tarea (o que BC cargó a la obra en el mismo registro).
+const noSubeStock = (c: ConsumoObra) => !c.alAlmacen || c.estadoLiq === "liquidado" || c.estadoLiq === "cargado";
+const aObraDe = (consumo: ConsumoObra[], itemNo: string) =>
+  consumo.filter((c) => c.itemNo === itemNo && noSubeStock(c)).reduce((s, c) => s + c.cantidad, 0);
 // Lo que se factura AHORA, línea por línea, con la obra de cada una. Alimenta las
 // líneas que viajan a BC y el resumen final (inventario vs. consumo).
 type DetalleLinea = { l: OrdenLinea; qty: number; obra: { codigo: string; nombre?: string } | null };
@@ -144,7 +154,8 @@ export default function RegistrarFacturaPage() {
   // Confirmación de lo que pasó en BC: stock antes → después (inventario) y el
   // material que se consumió directo en una obra.
   // despues: number = stock BC verificado · null = BC no devolvió · undefined = verificando.
-  const [confirmInv, setConfirmInv] = useState<null | { items: InvItem[]; consumo: ConsumoObra[]; bcFacturaNo?: string }>(null);
+  const [confirmInv, setConfirmInv] = useState<null | { items: InvItem[]; consumo: ConsumoObra[]; bcFacturaNo?: string; liq?: LiquidacionVista | null }>(null);
+  const [reintentandoLiq, setReintentandoLiq] = useState(false);
   // BC rechazó el registro porque YA lo tiene (factura ya registrada allá, o pedido
   // ya completado y por eso borrado). Reintentar no sirve: lo que falta es guardar la
   // recepción en la app, y eso lo decide Bodega acá. Guarda todo lo necesario para
@@ -569,6 +580,8 @@ export default function RegistrarFacturaPage() {
     let aviso = ""; let bcOk = false; let diag: DiagBc | null = null; let bcFacturaNo = "";
     // Id de la recepción que el SERVIDOR ya guardó (modo API), y el motivo si no pudo.
     let recepcionYa: string | undefined; let errorLocal = "";
+    // Lo que pasó con la liquidación a la obra (consumo directo), si la orden lo tiene.
+    let liquidacion: LiquidacionVista | undefined;
     const antes = await stockDeItems(items, true); // stock ANTES de registrar (y el tipo de cada artículo)
     try {
       // Registrar (Recibir + Facturar) en BC con todos sus movimientos contables.
@@ -605,6 +618,7 @@ export default function RegistrarFacturaPage() {
         aviso = ` · registrada en BC (${posted || "OK"})`; bcOk = true;
         if (d.recepcionId) recepcionYa = String(d.recepcionId);
         errorLocal = String(d.errorLocal ?? "");
+        if (d.liquidacion) liquidacion = d.liquidacion as LiquidacionVista;
       }
       else if (d?.frenoComprobante) {
         // El total no cuadra con la factura del correo y la pantalla no lo había visto
@@ -659,7 +673,7 @@ export default function RegistrarFacturaPage() {
       setGuardando(false);
       return;
     }
-    await guardarLocal({ aviso, bcOk: true, lineas, items, antes, detalle, bcFacturaNo, recepcionYa });
+    await guardarLocal({ aviso, bcOk: true, lineas, items, antes, detalle, bcFacturaNo, recepcionYa, liquidacion });
   }
 
   // La parte LOCAL del registro: la recepción en la app, la foto de la factura y las
@@ -674,6 +688,7 @@ export default function RegistrarFacturaPage() {
     // acá no se vuelve a crear nada: solo se releen los datos y se sigue con lo que
     // va después (foto, notas de crédito, el resumen de inventario).
     recepcionYa?: string;
+    liquidacion?: LiquidacionVista;
   }) {
     const { aviso, bcOk, items, antes, detalle } = p;
     setGuardando(true);
@@ -703,17 +718,30 @@ export default function RegistrarFacturaPage() {
       const falloBc = aviso.includes("NO se pudo") || aviso.includes("no disponible") || aviso.includes("conciliada");
       toast(`Factura ${numeroFactura} registrada${completaOrden ? " — orden completada" : " (parcial)"}${aviso}${cargoAvisoPayload() ? " · se avisó a Contabilidad del cargo adicional" : ""}${avisoNc}${avisoFoto}`, falloBc || avisoNc || avisoFoto.includes("OJO") ? "info" : "success");
       if (bcOk) {
+        // Lo comprado PARA una obra, por línea (un item puede ir a dos obras): el
+        // artículo de consumo directo entró al almacén de la obra y se liquidó a su
+        // tarea; el servicio, cargado a la obra y su tarea.
+        const consumo: ConsumoObra[] = detalle.filter((d) => d.obra).map((d) => {
+          const liq = estadoDeLiquidacion({ tipo: d.l.tipo, itemNo: d.l.articuloId, variantCode: d.l.variantCode, obra: d.l.proyecto, taskNo: d.l.taskNo }, p.liquidacion);
+          return {
+            obra: d.obra!.codigo, obraNombre: d.obra!.nombre, taskNo: d.l.taskNo,
+            itemNo: d.l.articuloId, desc: d.l.descripcion, unidad: d.l.unidad, cantidad: d.qty,
+            importe: importeRecibir(d.l) + (distrib[d.l.id] ?? 0),
+            alAlmacen: !esServicio(d.l.articuloId),
+            tipo: d.l.tipo, variantCode: d.l.variantCode, jobNo: d.l.proyecto,
+            estadoLiq: liq.estado, motivoLiq: liq.motivo,
+          };
+        });
         // Mostramos el modal de inmediato (antes + facturado) y desbloqueamos; la
         // verificación del stock "después" en BC se consulta en segundo plano (no
         // re-bloquea el POST ya lento). despues=undefined → "verificando…".
         setConfirmInv({
           bcFacturaNo: p.bcFacturaNo,
+          liq: p.liquidacion ?? null,
           items: items.map((it) => {
             const dels = detalle.filter((d) => d.l.articuloId === it);
             const qty = dels.reduce((s, d) => s + d.qty, 0);
-            // Solo el SERVICIO con obra se carga directo a la obra; el artículo de una
-            // obra entra a su almacén y SÍ sube el stock (se liquida con boleta).
-            const aObra = esServicio(it) ? dels.filter((d) => d.obra).reduce((s, d) => s + d.qty, 0) : 0;
+            const aObra = aObraDe(consumo, it);
             const l0 = dels[0]?.l;
             return {
               itemNo: it, desc: l0?.descripcion ?? it, antes: antes[it] ?? null,
@@ -721,15 +749,7 @@ export default function RegistrarFacturaPage() {
               unidad: l0?.unidad, unidadBase: l0?.unidadBase, factor: l0?.factorCompra,
             };
           }),
-          // Lo comprado PARA una obra, por línea (un item puede ir a dos obras): el
-          // artículo quedó en el almacén de la obra para liquidar; el servicio, cargado
-          // a la obra y su tarea.
-          consumo: detalle.filter((d) => d.obra).map((d) => ({
-            obra: d.obra!.codigo, obraNombre: d.obra!.nombre, taskNo: d.l.taskNo,
-            itemNo: d.l.articuloId, desc: d.l.descripcion, unidad: d.l.unidad, cantidad: d.qty,
-            importe: importeRecibir(d.l) + (distrib[d.l.id] ?? 0),
-            alAlmacen: !esServicio(d.l.articuloId),
-          })),
+          consumo,
         });
         setGuardando(false);
         stockDeItems(items)
@@ -741,6 +761,49 @@ export default function RegistrarFacturaPage() {
     } catch (e: any) {
       toast(String(e?.message ?? e), "error");
       setGuardando(false);
+    }
+  }
+
+  // Reintenta la liquidación a la obra de lo que quedó en su almacén (BC no contestó,
+  // el proyecto estaba bloqueado…). No vuelve a registrar nada: solo consume lo que
+  // sigue abierto de esa recepción, así que darle dos veces no consume doble.
+  async function reintentarLiquidacion() {
+    const recepcionNo = confirmInv?.liq?.recepcion;
+    if (!recepcionNo || reintentandoLiq) return;
+    setReintentandoLiq(true);
+    try {
+      const r = await fetch("/api/bc/liquidar-obra", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ordenId: orden!.id, recepcionNo, postingDate: fechaRegistro }),
+      });
+      const d = await r.json().catch(() => ({} as any));
+      if (!d?.liquidacion) { toast(String(d?.error ?? `No se pudo liquidar (BC respondió ${r.status}). Probá de nuevo en un rato.`), "error"); return; }
+      const liq = d.liquidacion as LiquidacionVista;
+      // Se calcula FUERA del setState: el updater de React no corre en el momento, y
+      // el aviso de abajo necesita saber ya cuántas quedaron.
+      const consumo: ConsumoObra[] = (confirmInv?.consumo ?? []).map((c) => {
+        if (c.estadoLiq !== "pendiente") return c;
+        const e = estadoDeLiquidacion({ tipo: c.tipo, itemNo: c.itemNo, variantCode: c.variantCode, obra: c.jobNo, taskNo: c.taskNo }, liq, true);
+        return { ...c, estadoLiq: e.estado, motivoLiq: e.motivo };
+      });
+      setConfirmInv((prev) => prev && {
+        ...prev, liq: { ...liq, recepcion: liq.recepcion || recepcionNo }, consumo,
+        items: prev.items.map((x) => {
+          const aObra = aObraDe(consumo, x.itemNo);
+          return { ...x, aObra, aInventario: x.recibido - aObra, despues: undefined };
+        }),
+      });
+      const quedan = consumo.filter((c) => c.estadoLiq === "pendiente").length;
+      toast(quedan ? `Todavía ${quedan === 1 ? "queda 1 línea" : `quedan ${quedan} líneas`} sin liquidar: ${liq.error ?? liq.pendientes[0]?.motivo ?? "BC no confirmó"}.` : "Listo: liquidado a la obra y su tarea.", quedan ? "error" : "success");
+      // El stock cambió (lo liquidado sale del almacén de la obra): se vuelve a leer.
+      const its = confirmInv?.items.map((x) => x.itemNo) ?? [];
+      stockDeItems(its)
+        .then((despues) => setConfirmInv((prev) => prev && { ...prev, items: prev.items.map((x) => ({ ...x, despues: despues[x.itemNo] ?? null })) }))
+        .catch(() => setConfirmInv((prev) => prev && { ...prev, items: prev.items.map((x) => ({ ...x, despues: null })) }));
+    } catch (e: any) {
+      toast(`No se pudo liquidar: ${String(e?.message ?? e)}`, "error");
+    } finally {
+      setReintentandoLiq(false);
     }
   }
 
@@ -807,6 +870,8 @@ export default function RegistrarFacturaPage() {
             if (d.recepcionId) recepcionYa = String(d.recepcionId);
             errorLocal = String(d.errorLocal ?? "");
             receiptNo = String(d.receiptNo ?? "");
+            // Lo de consumo directo se liquida a su obra y tarea apenas entra.
+            aviso += avisoDeLiquidacion((d as any).liquidacion as LiquidacionVista | undefined);
           }
           else if ((d as any)?.frenoLineas || (d as any)?.frenoEncabezado || (d as any)?.frenoDimensiones || (d as any)?.frenoConfigBc || (d as any)?.frenoFichaBc || (d as any)?.frenoPrecio) {
             // Mismo tratamiento que al registrar: esto no se reintenta, se corrige.
@@ -873,7 +938,7 @@ export default function RegistrarFacturaPage() {
         try { await marcarNotasCredito(orden!.id, numeroOrden(orden!), orden!.proveedorNombre ?? prov?.nombre, nc); }
         catch (e: any) { avisoNc = ` · OJO: no se pudieron guardar las ${cuenta(nc.length, "línea marcada", "líneas marcadas")} para nota de crédito (${String(e?.message ?? e)}). Avisale a Contabilidad.`; }
       }
-      const falloBc = aviso.includes("NO se pudo") || aviso.includes("no disponible");
+      const falloBc = aviso.includes("NO se pudo") || aviso.includes("no disponible") || aviso.includes("OJO");
       toast(`Material recibido — factura EN REVISIÓN${aviso}${cargoAvisoPayload() ? " · se avisó a Contabilidad del cargo adicional" : ""}${avisoNc}${avisoFoto}`, falloBc || avisoNc || avisoFoto.includes("OJO") ? "info" : "success");
       router.push(`/facturacion`);
     } catch (e: any) {
@@ -1883,16 +1948,46 @@ export default function RegistrarFacturaPage() {
             )}
             {porObra.length > 0 && (
               <>
-                {confirmInv.consumo.some((c) => c.alAlmacen) && (
+                {confirmInv.consumo.some((c) => c.estadoLiq === "liquidado") && (
+                  <p className="ds-label">
+                    Material para obra: entró al almacén de la obra y <span className="ds-strong">se liquidó a su tarea</span>, igual que una boleta.
+                  </p>
+                )}
+                {confirmInv.consumo.some((c) => c.alAlmacen && !c.estadoLiq) && (
                   <p className="ds-label">
                     Material para obra: <span className="ds-strong">entró al almacén de la obra</span> y queda ahí hasta que se liquide a la tarea con boleta.
                   </p>
                 )}
-                {confirmInv.consumo.some((c) => !c.alAlmacen) && (
+                {confirmInv.consumo.some((c) => !c.alAlmacen || c.estadoLiq === "cargado") && (
                   <p className="ds-label">
-                    Servicio para obra: BC lo <span className="ds-strong">cargó a la obra y su tarea</span> al registrar la factura.
+                    {confirmInv.consumo.some((c) => c.alAlmacen && c.estadoLiq === "cargado") ? "Cargado a la obra" : "Servicio para obra"}: BC lo <span className="ds-strong">cargó a la obra y su tarea</span> al registrar la factura.
                   </p>
                 )}
+                {(() => {
+                  const pendientes = confirmInv.consumo.filter((c) => c.estadoLiq === "pendiente");
+                  if (!pendientes.length) return null;
+                  const motivos = [...new Set(pendientes.map((c) => c.motivoLiq).filter(Boolean))];
+                  return (
+                    <Card flat className="mt-4 ds-form-field--advertencia">
+                      <div className="row gap-3">
+                        <span style={{ color: "var(--ds-text-danger)" }}><IconWarning /></span>
+                        <div>
+                          <div className="ds-strong">
+                            {pendientes.length === 1 ? "1 línea no se liquidó a la obra" : `${pendientes.length} líneas no se liquidaron a la obra`}
+                          </div>
+                          <p className="ds-label ds-muted">
+                            {motivos.length ? `${motivos.join(" · ")}. ` : ""}El material quedó en el almacén de la obra. Reintentá; si sigue igual, se liquida con boleta.
+                          </p>
+                          {confirmInv.liq?.recepcion && (
+                            <Button variant="outline" size="sm" className="mt-2" loading={reintentandoLiq} disabled={reintentandoLiq} onClick={reintentarLiquidacion}>
+                              Reintentar liquidación
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                })()}
                 {porObra.map((g) => (
                   <div key={g.obra} className="mt-4">
                     <div className="row row--between wrap gap-2" style={{ alignItems: "baseline" }}>
@@ -1910,8 +2005,11 @@ export default function RegistrarFacturaPage() {
                                 <div className="ds-body-sm ds-muted">
                                   {[
                                     c.itemNo,
-                                    c.alAlmacen ? `En almacén ${c.obra}, por liquidar` : "Cargado a la obra",
-                                    c.taskNo && (c.alAlmacen ? `Tarea ${c.taskNo} (para la boleta)` : `Tarea ${c.taskNo}`),
+                                    c.estadoLiq === "liquidado" ? "Liquidado a la obra"
+                                      : c.estadoLiq === "pendiente" ? `En almacén ${c.obra}, sin liquidar`
+                                      : noSubeStock(c) ? "Cargado a la obra"
+                                      : `En almacén ${c.obra}, por liquidar`,
+                                    c.taskNo && (c.alAlmacen && !c.estadoLiq ? `Tarea ${c.taskNo} (para la boleta)` : `Tarea ${c.taskNo}`),
                                   ].filter(Boolean).join(" · ")}
                                 </div>
                               </td>
@@ -1931,7 +2029,7 @@ export default function RegistrarFacturaPage() {
                       <div>
                         <div className="ds-strong">En BC quedó en inventario, no como consumo de la obra</div>
                         <p className="ds-label ds-muted">
-                          El stock de {quedoEnStock.map((x) => x.itemNo).join(", ")} subió todo lo facturado. Revisá en BC si la línea llevaba la obra (Job No.).
+                          El stock de {quedoEnStock.map((x) => x.itemNo).join(", ")} subió todo lo facturado. Revisá en BC el consumo de la obra (Movs. proyecto de la recepción).
                         </p>
                       </div>
                     </div>
@@ -1975,7 +2073,7 @@ export default function RegistrarFacturaPage() {
                   </table>
                 </div>
                 <p className="ds-body-sm ds-muted mt-4">
-                  El material entró al almacén de recepción{orden.almacenRecepcion ? <> <span className="ds-strong">{orden.almacenRecepcion}</span></> : ""}{confirmInv.consumo.some((c) => c.alAlmacen) ? ", y el de obra al almacén de su obra" : ""}. El stock es el total del artículo en todos los almacenes; un ✅ confirma que subió justo lo que debía entrar.
+                  El material entró al almacén de recepción{orden.almacenRecepcion ? <> <span className="ds-strong">{orden.almacenRecepcion}</span></> : ""}{confirmInv.consumo.some((c) => c.alAlmacen && !noSubeStock(c)) ? ", y el de obra al almacén de su obra" : ""}. El stock es el total del artículo en todos los almacenes; un ✅ confirma que subió justo lo que debía entrar.
                 </p>
               </>
             )}
