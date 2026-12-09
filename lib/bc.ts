@@ -4898,6 +4898,139 @@ export async function bcFacturarRecibido(orderNo: string, vendorInvoiceNo: strin
     { orderNo, vendorInvoiceNo, linesJson: JSON.stringify(lineasPost(lines)), postingDate })) || "Facturado";
 }
 
+// ── LIQUIDACIÓN A LA OBRA (consumo directo, como una boleta) ─────────────────────
+// Desde el 9 dic 2026 el ARTÍCULO de una compra de consumo directo viaja a BC sin
+// Proyecto/Tarea: entra al almacén de la obra con Almacén + CC + AC (la regla de
+// Contabilidad), y después se liquida a la obra y la tarea con el MISMO camino que usa
+// Boletas: el diario de proyectos, que registra en la cuenta de costo de construcción
+// correcta. Si la línea del pedido llevaba el Job, BC consumía en la misma factura
+// con el grupo de registro del proveedor y caía en otra cuenta que Contabilidad tenía
+// que ajustar a mano. Ver lib/liquidar-obra.ts.
+
+// Un movimiento de producto (Item Ledger Entry) de COMPRA que todavía tiene saldo:
+// lo que entró con una recepción y nadie consumió aún. `restante` va en unidad BASE.
+export type EntradaAbiertaBc = {
+  entryNo: number; itemNo: string; variantCode: string; locationCode: string;
+  restante: number; documentNo: string; documentLineNo: number; fecha: string;
+};
+
+// Las recepciones registradas de un pedido (N.º CR-… y fecha), sin repetir. Sirve para
+// saber cuál dejó el registro que se acaba de hacer: PostInvoice devuelve el N.º de la
+// FACTURA, no el de la recepción que crea junto con ella.
+export async function bcRecepcionesDelPedido(orderNo: string): Promise<{ documentNo: string; fecha: string }[]> {
+  const no = (orderNo ?? "").trim();
+  if (!no) return [];
+  const rows = await listCustom("purchasing",
+    `postedReceiptLines?$filter=${encodeURIComponent(`orderNo eq '${odataStr(no)}'`)}&$select=documentNo,postingDate`);
+  const vistas = new Map<string, string>();
+  for (const r of rows) {
+    const d = String(r.documentNo ?? r.DocumentNo ?? "").trim();
+    if (d && !vistas.has(d)) vistas.set(d, String(r.postingDate ?? r.PostingDate ?? ""));
+  }
+  return [...vistas].map(([documentNo, fecha]) => ({ documentNo, fecha }));
+}
+
+// Los movimientos de COMPRA de una recepción que siguen abiertos (con saldo). Lo que
+// BC ya consumió en la misma factura —las líneas que todavía viajaban con Job No.—
+// sale cerrado y no aparece: por eso reintentar o pasar dos veces nunca consume doble.
+export async function bcEntradasAbiertasDeRecepcion(documentNo: string): Promise<EntradaAbiertaBc[]> {
+  const no = (documentNo ?? "").trim();
+  if (!no) return [];
+  const cid = await getStdCompanyId();
+  const filtro = encodeURIComponent(`Document_No eq '${odataStr(no)}' and Entry_Type eq 'Purchase' and Open eq true`);
+  const res = await bcFetch(
+    `${odataRoot()}/Moviminetos_Producto?company=${encodeURIComponent(cid)}&$filter=${filtro}`
+      + `&$select=Entry_No,Item_No,Variant_Code,Location_Code,Remaining_Quantity,Document_No,Document_Line_No,Posting_Date`,
+    { cache: "no-store" });
+  if (!res.ok) throw new Error(`BC no dejó leer los movimientos de la recepción ${no} (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  return ((((await res.json())?.value ?? []) as any[]))
+    .map((r) => ({
+      entryNo: Number(r.Entry_No) || 0,
+      itemNo: String(r.Item_No ?? ""), variantCode: String(r.Variant_Code ?? ""),
+      locationCode: String(r.Location_Code ?? ""),
+      restante: Number(r.Remaining_Quantity) || 0,
+      documentNo: String(r.Document_No ?? ""), documentLineNo: Number(r.Document_Line_No) || 0,
+      fecha: String(r.Posting_Date ?? ""),
+    }))
+    .filter((e) => e.entryNo > 0 && e.restante > 0);
+}
+
+// Le dice a BC para qué TAREA es un movimiento que está en el almacén de la obra (la
+// tabla "GomJob Warehouse Quantity", que es lo que Producción llama "listo para
+// liquidar"). Sin esa fila el consumo se niega: "No se encontraron tareas asignadas".
+// Las boletas la crean al transferir; una recepción de compra no la crea, así que se
+// pone acá. Si el movimiento ya tiene la tarea, no se duplica; si alguien ya lo había
+// asignado a OTRA tarea, no se pisa: se devuelve el motivo y la línea queda pendiente.
+export async function bcAsignarTareaEnAlmacen(entryNo: number, jobNo: string, taskNo: string, cantidad: number): Promise<string | null> {
+  const cid = await getCompanyId();
+  const base = `${customRoot("inventory")}/companies(${cid})/warehouseQuantities`;
+  const res = await bcFetch(`${base}?$filter=${encodeURIComponent(`ItemLedgerEntryNo eq ${Number(entryNo)}`)}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`BC no dejó leer la asignación del movimiento ${entryNo} (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  const filas = (((await res.json())?.value ?? []) as any[]);
+  const igual = (a: unknown, b: string) => String(a ?? "").trim().toUpperCase() === b.trim().toUpperCase();
+  const otra = filas.find((f) => Number(f.quantity) > 0 && !(igual(f.JobNo, jobNo) && igual(f.JobTaskNo, taskNo)));
+  if (otra) return `en BC ya estaba asignado a ${String(otra.JobNo ?? "")} · tarea ${String(otra.JobTaskNo ?? "")}`;
+  const ya = filas.find((f) => igual(f.JobNo, jobNo) && igual(f.JobTaskNo, taskNo));
+  if (ya) {
+    if (Math.abs(Number(ya.quantity) - cantidad) < 1e-9) return null;
+    const up = await bcFetch(`${base}(${ya.systemId})`, {
+      method: "PATCH", cache: "no-store",
+      headers: { "Content-Type": "application/json", "If-Match": String(ya["@odata.etag"] ?? "*") },
+      body: JSON.stringify({ quantity: cantidad }),
+    });
+    if (!up.ok) throw new Error(`BC no dejó corregir la asignación del movimiento ${entryNo} (${up.status}): ${(await up.text()).slice(0, 200)}`);
+    return null;
+  }
+  const alta = await bcFetch(base, {
+    method: "POST", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ItemLedgerEntryNo: Number(entryNo), JobNo: jobNo, JobTaskNo: taskNo, quantity: cantidad }),
+  });
+  if (!alta.ok) throw new Error(`BC no dejó asignar el movimiento ${entryNo} a ${jobNo} · tarea ${taskNo} (${alta.status}): ${(await alta.text()).slice(0, 200)}`);
+  return null;
+}
+
+export type ConsumoObraBc = { ok: boolean; mensaje: string };
+
+// Consume en la obra y su tarea los movimientos dados, con la operación de BC que usa
+// Boletas (materialConsumptionOperations → codeunit "GJW Material Consumption"):
+// diario de proyectos, Usage, aplicado al movimiento de compra. El cuerpo va en ESTE
+// orden a propósito: el consumo corre al validar `executeConsumption`, así que todo lo
+// demás (la fecha incluida) tiene que llegar antes. Mismas dos formas de llamarla que
+// usa Digitación, las dos con la compañía explícita.
+export async function bcConsumirEnObra(p: {
+  entryNos: number[]; jobNo: string; jobTaskNo: string; documentNo: string; realizadoPor?: string; postingDate?: string;
+}): Promise<ConsumoObraBc> {
+  const cuerpo: Record<string, unknown> = {
+    itemLedgerEntryNos: p.entryNos.join(","),
+    jobNo: p.jobNo, jobTaskNo: p.jobTaskNo, documentNo: p.documentNo.slice(0, 20),
+    realizadoPor: nombreRealizadoPor(p.realizadoPor),
+  };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(p.postingDate ?? "")) cuerpo.postingDate = p.postingDate;
+  cuerpo.executeConsumption = true;
+  const cid = await getCompanyId();
+  const intentos = [
+    `${customRoot("inventory")}/companies(${cid})/materialConsumptionOperations(1)`,
+    `${customRoot("inventory")}/materialConsumptionOperations(1)?company-id=${encodeURIComponent(cid)}`,
+  ];
+  let ultimo = "";
+  for (const url of intentos) {
+    const res = await bcFetch(url, {
+      method: "PATCH", cache: "no-store",
+      headers: { "Content-Type": "application/json", "If-Match": "*" },
+      body: JSON.stringify(cuerpo),
+    });
+    const texto = await res.text();
+    if (res.status === 400 || res.status === 404) { ultimo = `${res.status}: ${texto.slice(0, 250)}`; continue; }
+    if (!res.ok) throw new Error(`BC ${res.status} al liquidar: ${texto.slice(0, 250)}`);
+    let d: any = {};
+    try { d = JSON.parse(texto); } catch { /* sin cuerpo legible */ }
+    if (d?.success === false) return { ok: false, mensaje: String(d?.result || d?.message || "BC no confirmó el consumo").replace(/^Error:\s*/, "") };
+    return { ok: true, mensaje: String(d?.result ?? "") };
+  }
+  throw new Error(`BC no aceptó la operación de consumo (${ultimo})`);
+}
+
 // Crea una línea de Cargo de producto (Item Charge) en un pedido, vía el codeunit
 // AdelantePO_AddChargeLine. La API ESTÁNDAR se traga la línea de cargo sin avisar,
 // así que las líneas de cargo van SIEMPRE por acá (las de artículo siguen por la

@@ -145,7 +145,7 @@ export function DestinoOrden({ orden, inline = false, className }: {
   const obraTxt = obras.length ? `obra ${obras[0]}${obras.length > 1 ? ` +${obras.length - 1}` : ""}` : "";
   const title = [
     alms.length ? `Recepción en ${alms.join(" · ")}` : "Consumo directo",
-    obras.length ? `Para ${obras.join(" · ")}: el material entra al almacén de la obra y se liquida con boleta` : "",
+    obras.length ? `Para ${obras.join(" · ")}: el material entra al almacén de la obra y al recibirlo se liquida a su tarea` : "",
   ].filter(Boolean).join(" · ");
   const texto = (
     <>

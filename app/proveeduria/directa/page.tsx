@@ -805,14 +805,14 @@ export default function OrdenDirectaPage() {
             </div>
           )}
           {/* Lo que NO es obvio: desde el 9 dic 2026 el ARTÍCULO de una obra entra al
-              almacén de la obra (sin Proyecto en BC) y se liquida con boleta; solo el
+              almacén de la obra (sin Proyecto en BC) y al recibirlo se liquida a la tarea; solo el
               servicio se carga directo a la obra y su tarea. Ver `llevaProyectoEnBc`. */}
           {rows.some((r) => r.obra) && (
             <div className="ds-callout mb-4" role="status" style={{ margin: "12px 16px" }}>
               <div>
                 <div className="ds-callout__title">Hay líneas cargadas a una obra</div>
                 <div className="ds-callout__body">
-                  El material de esas líneas <span className="ds-strong">entra al almacén de la obra</span> y se liquida a la tarea con boleta; un servicio se carga directo a la obra y su tarea.
+                  El material de esas líneas <span className="ds-strong">entra al almacén de la obra</span> y al recibirlo Bodega se liquida solo a la tarea, como una boleta; un servicio se carga directo a la obra y su tarea.
                   Las líneas sin obra entran al almacén de recepción elegido arriba.
                 </div>
               </div>

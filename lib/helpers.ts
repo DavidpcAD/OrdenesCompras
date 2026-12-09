@@ -383,7 +383,7 @@ export function destinoSolicitudBadge(c: ClaseDestino): { label: string; tone: s
       // la paleta del DS no lo tiene.
       label: "Consumo directo",
       tone: "green",
-      ayuda: "Es para una obra y su tarea: el material entra al almacén de la obra y de ahí se liquida a la tarea con boleta.",
+      ayuda: "Es para una obra y su tarea: el material entra al almacén de la obra y, al recibirlo Bodega, se liquida solo a la tarea, como una boleta.",
     };
   }
   if (c === "mixta") {

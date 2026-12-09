@@ -94,6 +94,10 @@ function etiqueta(m: Movimiento): string {
     // sin que en su historia apareciera que alguien la intentó mover.
     if (m.tipoMovimiento === "bc_fallo") return "⚠ Business Central rechazó el registro";
     if (m.tipoMovimiento === "bc_desalineado") return "⚠ La orden y Business Central NO coinciden";
+    // Consumo directo: el artículo entra al almacén de la obra y se liquida a su tarea
+    // como una boleta (ver lib/liquidar-obra.ts). El detalle dice qué y contra qué tarea.
+    if (m.tipoMovimiento === "obra_liquidada") return "Liquidado a la obra";
+    if (m.tipoMovimiento === "obra_sin_liquidar") return "⚠ Material en el almacén de la obra sin liquidar";
     if (m.tipoMovimiento === "bc_alineado") return "La orden y Business Central coinciden";
   }
   if (m.entidad === "pedido") {
@@ -153,6 +157,8 @@ function colorPunto(m: Movimiento): string {
       case "bc_fallo": return "var(--ds-color-red-100)";       // BC rechazó el intento
       case "bc_desalineado": return "var(--ds-color-red-200)"; // BC no tiene lo mismo · rojo
       case "bc_alineado": return "var(--ds-color-green-200)";  // verificado y coincide
+      case "obra_liquidada": return "var(--ds-color-green-100)";   // consumido a la obra y su tarea
+      case "obra_sin_liquidar": return "var(--ds-color-red-100)";  // quedó en el almacén de la obra
       case "eliminado": return "var(--ds-color-red-100)";
     }
   }
