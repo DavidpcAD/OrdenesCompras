@@ -25,16 +25,20 @@ import { faltaParaRegistrar, unirConY } from "@/lib/falta-para-registrar";
 type OpcionBc = { code: string; name: string };
 
 // Resumen que se muestra al terminar de registrar ("cómo quedó en BC").
-// `aInventario` es lo que DEBE subir el stock; lo que va a una obra (Job No. en la
-// línea) BC lo carga como CONSUMO en el mismo movimiento, así que no sube el stock.
+// `aInventario` es lo que DEBE subir el stock: la compra para almacén Y, desde el 9
+// dic 2026, el ARTÍCULO de una obra, que ya no viaja con Proyecto sino que entra al
+// almacén de la obra y se liquida después con boleta (ver `llevaProyectoEnBc` en
+// lib/bc.ts). `aObra` es solo el SERVICIO con obra: ese sí lleva Proyecto + Tarea y
+// BC lo carga a la obra al registrar, así que no hay stock que subir.
 // OJO con las unidades: `antes`/`despues` los devuelve BC en la unidad BASE del
 // ítem (gramos), mientras que lo recibido está en la unidad de COMPRA de la línea
 // (estañones). Por eso se guarda el factor: sin convertir, el chequeo
 // "después = antes + recibido" salía ⚠️ aunque BC hubiera hecho todo bien.
 type InvItem = { itemNo: string; desc: string; antes: number | null; recibido: number; aInventario: number; aObra: number; despues?: number | null;
   unidad?: string; unidadBase?: string; factor?: number };
-// Material consumido de una vez en una obra (no queda en inventario).
-type ConsumoObra = { obra: string; obraNombre?: string; taskNo?: string; itemNo?: string; desc: string; unidad: string; cantidad: number; importe: number };
+// Lo que se compró PARA una obra. `alAlmacen`: artículo que entró al almacén de la
+// obra y queda para liquidar con boleta; si no, servicio cargado a la obra y su tarea.
+type ConsumoObra = { obra: string; obraNombre?: string; taskNo?: string; itemNo?: string; desc: string; unidad: string; cantidad: number; importe: number; alAlmacen: boolean };
 // Lo que se factura AHORA, línea por línea, con la obra de cada una. Alimenta las
 // líneas que viajan a BC y el resumen final (inventario vs. consumo).
 type DetalleLinea = { l: OrdenLinea; qty: number; obra: { codigo: string; nombre?: string } | null };
@@ -465,13 +469,24 @@ export default function RegistrarFacturaPage() {
     return { codigo, nombre };
   };
 
+  // Item.Type de BC por artículo ("Inventory", "Service"…), leído junto con el stock
+  // de ANTES. Decide si una línea de obra entró al almacén de la obra (artículo) o se
+  // cargó directo a la tarea (servicio). Sin dato = artículo de inventario, que es lo
+  // que la app manda sin Proyecto (y el 97 % del catálogo).
+  const tiposItem = useRef<Record<string, string | null>>({});
+  const esServicio = (itemNo?: string) => {
+    const t = itemNo ? tiposItem.current[itemNo] : null;
+    return !!t && t !== "Inventory";
+  };
+
   // Stock total (todas las ubicaciones) por artículo, desde BC — para confirmar
   // el "antes → después" al registrar. null = BC no devolvió stock.
-  async function stockDeItems(items: string[]): Promise<Record<string, number | null>> {
+  async function stockDeItems(items: string[], conTipo = false): Promise<Record<string, number | null>> {
     const pares = await Promise.all(items.map(async (it) => {
       try {
-        const r = await fetch(`/api/bc/existencias?itemNo=${encodeURIComponent(it)}`);
+        const r = await fetch(`/api/bc/existencias?itemNo=${encodeURIComponent(it)}${conTipo ? "&conTipo=1" : ""}`);
         const d = await r.json().catch(() => ({}));
+        if (r.ok && d.tipo !== undefined) tiposItem.current[it] = d.tipo ?? null;
         if (!r.ok || !Array.isArray(d.existencias)) return [it, null] as const;
         return [it, d.existencias.reduce((s: number, e: any) => s + (Number(e.cantidad) || 0), 0)] as const;
       } catch { return [it, null] as const; }
@@ -554,7 +569,7 @@ export default function RegistrarFacturaPage() {
     let aviso = ""; let bcOk = false; let diag: DiagBc | null = null; let bcFacturaNo = "";
     // Id de la recepción que el SERVIDOR ya guardó (modo API), y el motivo si no pudo.
     let recepcionYa: string | undefined; let errorLocal = "";
-    const antes = await stockDeItems(items); // stock ANTES de registrar
+    const antes = await stockDeItems(items, true); // stock ANTES de registrar (y el tipo de cada artículo)
     try {
       // Registrar (Recibir + Facturar) en BC con todos sus movimientos contables.
       const r = await fetch("/api/bc/registrar", {
@@ -696,7 +711,9 @@ export default function RegistrarFacturaPage() {
           items: items.map((it) => {
             const dels = detalle.filter((d) => d.l.articuloId === it);
             const qty = dels.reduce((s, d) => s + d.qty, 0);
-            const aObra = dels.filter((d) => d.obra).reduce((s, d) => s + d.qty, 0);
+            // Solo el SERVICIO con obra se carga directo a la obra; el artículo de una
+            // obra entra a su almacén y SÍ sube el stock (se liquida con boleta).
+            const aObra = esServicio(it) ? dels.filter((d) => d.obra).reduce((s, d) => s + d.qty, 0) : 0;
             const l0 = dels[0]?.l;
             return {
               itemNo: it, desc: l0?.descripcion ?? it, antes: antes[it] ?? null,
@@ -704,12 +721,14 @@ export default function RegistrarFacturaPage() {
               unidad: l0?.unidad, unidadBase: l0?.unidadBase, factor: l0?.factorCompra,
             };
           }),
-          // Consumo directo: material que NO queda en inventario porque BC lo carga a
-          // la obra al registrar. Se guarda por línea (un item puede ir a dos obras).
+          // Lo comprado PARA una obra, por línea (un item puede ir a dos obras): el
+          // artículo quedó en el almacén de la obra para liquidar; el servicio, cargado
+          // a la obra y su tarea.
           consumo: detalle.filter((d) => d.obra).map((d) => ({
             obra: d.obra!.codigo, obraNombre: d.obra!.nombre, taskNo: d.l.taskNo,
             itemNo: d.l.articuloId, desc: d.l.descripcion, unidad: d.l.unidad, cantidad: d.qty,
             importe: importeRecibir(d.l) + (distrib[d.l.id] ?? 0),
+            alAlmacen: !esServicio(d.l.articuloId),
           })),
         });
         setGuardando(false);
@@ -1847,7 +1866,7 @@ export default function RegistrarFacturaPage() {
             && Math.abs((x.despues as number) - ((x.antes as number) + enBase(x, x.recibido))) < 1e-6);
           return (
           <Modal
-            title={porObra.length ? (inv.length ? "Así quedó en Business Central" : "Material consumido en la obra") : "Inventario actualizado en BC"}
+            title={porObra.length ? (inv.length ? "Así quedó en Business Central" : "Cargado a la obra") : "Inventario actualizado en BC"}
             onClose={cerrar}
             footer={<Button onClick={cerrar}>Listo</Button>}
           >
@@ -1864,26 +1883,37 @@ export default function RegistrarFacturaPage() {
             )}
             {porObra.length > 0 && (
               <>
-                <p className="ds-label">
-                  Consumo directo: este material <span className="ds-strong">no queda en inventario</span> — BC lo carga a la obra al registrar la factura.
-                </p>
+                {confirmInv.consumo.some((c) => c.alAlmacen) && (
+                  <p className="ds-label">
+                    Material para obra: <span className="ds-strong">entró al almacén de la obra</span> y queda ahí hasta que se liquide a la tarea con boleta.
+                  </p>
+                )}
+                {confirmInv.consumo.some((c) => !c.alAlmacen) && (
+                  <p className="ds-label">
+                    Servicio para obra: BC lo <span className="ds-strong">cargó a la obra y su tarea</span> al registrar la factura.
+                  </p>
+                )}
                 {porObra.map((g) => (
                   <div key={g.obra} className="mt-4">
                     <div className="row row--between wrap gap-2" style={{ alignItems: "baseline" }}>
                       <span className="ds-strong">{g.obra}{g.nombre ? <span className="ds-muted"> · {g.nombre}</span> : null}</span>
-                      <span className="ds-body-sm ds-muted">Cargado a la obra {money(g.total, orden.currencyCode)} (sin IVA)</span>
+                      <span className="ds-body-sm ds-muted">Para la obra {money(g.total, orden.currencyCode)} (sin IVA)</span>
                     </div>
                     <div className="ds-table-wrap" style={{ boxShadow: "none", border: "1.5px solid var(--ds-color-gray-100)", marginTop: "var(--ds-space-2)" }}>
                       <table className="ds-table">
-                        <thead><tr><th>Material</th><th className="ds-num">Consumido</th><th className="ds-num">Importe</th></tr></thead>
+                        <thead><tr><th>Material</th><th className="ds-num">Cantidad</th><th className="ds-num">Importe</th></tr></thead>
                         <tbody>
                           {g.filas.map((c, i) => (
                             <tr key={`${c.itemNo ?? "s/item"}-${i}`}>
                               <td>
                                 {c.desc}
-                                {(c.itemNo || c.taskNo) && (
-                                  <div className="ds-body-sm ds-muted">{[c.itemNo, c.taskNo && `Tarea ${c.taskNo}`].filter(Boolean).join(" · ")}</div>
-                                )}
+                                <div className="ds-body-sm ds-muted">
+                                  {[
+                                    c.itemNo,
+                                    c.alAlmacen ? `En almacén ${c.obra}, por liquidar` : "Cargado a la obra",
+                                    c.taskNo && (c.alAlmacen ? `Tarea ${c.taskNo} (para la boleta)` : `Tarea ${c.taskNo}`),
+                                  ].filter(Boolean).join(" · ")}
+                                </div>
                               </td>
                               <td className="ds-num ds-strong">{num.format(c.cantidad)}{c.unidad ? ` ${c.unidad}` : ""}</td>
                               <td className="ds-num">{money(c.importe, orden.currencyCode)}</td>
@@ -1925,7 +1955,7 @@ export default function RegistrarFacturaPage() {
                             <td>
                               {x.desc}
                               <div className="ds-body-sm ds-muted">{x.itemNo}</div>
-                              {x.aObra > 1e-9 && <div className="ds-body-sm ds-muted">Otras {num.format(x.aObra)} {x.unidad ?? ""} se consumieron en obra</div>}
+                              {x.aObra > 1e-9 && <div className="ds-body-sm ds-muted">Otras {num.format(x.aObra)} {x.unidad ?? ""} se cargaron a la obra</div>}
                             </td>
                             <td className="ds-num">{x.antes == null ? "—" : num.format(x.antes)}</td>
                             <td className="ds-num ds-strong" style={{ color: "var(--ds-color-green-300)" }}>
@@ -1945,7 +1975,7 @@ export default function RegistrarFacturaPage() {
                   </table>
                 </div>
                 <p className="ds-body-sm ds-muted mt-4">
-                  El material entró al almacén de recepción{orden.almacenRecepcion ? <> <span className="ds-strong">{orden.almacenRecepcion}</span></> : ""}. Un ✅ confirma que el stock subió justo lo que debía entrar.
+                  El material entró al almacén de recepción{orden.almacenRecepcion ? <> <span className="ds-strong">{orden.almacenRecepcion}</span></> : ""}{confirmInv.consumo.some((c) => c.alAlmacen) ? ", y el de obra al almacén de su obra" : ""}. El stock es el total del artículo en todos los almacenes; un ✅ confirma que subió justo lo que debía entrar.
                 </p>
               </>
             )}

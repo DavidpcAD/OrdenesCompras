@@ -383,7 +383,7 @@ export function destinoSolicitudBadge(c: ClaseDestino): { label: string; tone: s
       // la paleta del DS no lo tiene.
       label: "Consumo directo",
       tone: "green",
-      ayuda: "Se carga contra la obra y su tarea: BC lo suma al presupuesto del proyecto y el inventario no sube.",
+      ayuda: "Es para una obra y su tarea: el material entra al almacén de la obra y de ahí se liquida a la tarea con boleta.",
     };
   }
   if (c === "mixta") {

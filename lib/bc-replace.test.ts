@@ -6,7 +6,7 @@
 //   npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { payloadReplaceLines, sinObrasInexistentes, avisoDeSaneo, lineasOrdenParaBc, obrasSinTarea, lineasSinUnidad, lineasSinAlmacen, centroCostoDeOrden, centroCostoDeLinea, decidirVariantes, crearEnBcAlEnviar, bcPideAbierto, devolucionTrasFallo, hayQueReponerLanzamiento, ccForzadoDelAlmacen, type LineaReplaceBc } from "./bc.ts";
+import { payloadReplaceLines, sinObrasInexistentes, avisoDeSaneo, lineasOrdenParaBc, obrasSinTarea, lineasSinUnidad, lineasSinAlmacen, centroCostoDeOrden, centroCostoDeLinea, decidirVariantes, crearEnBcAlEnviar, bcPideAbierto, devolucionTrasFallo, hayQueReponerLanzamiento, ccForzadoDelAlmacen, marcarInventariables, llevaProyectoEnBc, type LineaReplaceBc } from "./bc.ts";
 import type { OrdenLinea } from "./types.ts";
 import { almacenDeLinea, almacenesElegibles, almacenVigente } from "./helpers.ts";
 
@@ -15,9 +15,10 @@ const item = (p: Partial<LineaReplaceBc> = {}): LineaReplaceBc => ({
   cantidad: 6, precio: 1100, locationCode: "ALM-GRAL", ...p,
 });
 
+// Un SERVICIO con obra (inventariable: false) es el que lleva Proyecto y Tarea.
 test("una línea de artículo viaja con el shape que espera el codeunit", () => {
   const { lines, omitidas } = payloadReplaceLines([item({
-    variantCode: "AZUL", descuentoPct: 5, jobNo: "VB-5.01", taskNo: "1000", unidad: "UND",
+    variantCode: "AZUL", descuentoPct: 5, jobNo: "VB-5.01", taskNo: "1000", unidad: "UND", inventariable: false,
   })]);
   assert.equal(omitidas.length, 0);
   assert.deepEqual(lines[0], {
@@ -306,12 +307,13 @@ test("la línea con obra viaja al almacén de su obra, no al de la orden", () =>
   assert.equal(cd.centroCosto, "VN-L.42");
 });
 
-// Las DOS rutas del material, como le llegan a BC. Para almacén: entra a la bodega
+// Las rutas del material, como le llegan a BC. Para almacén: entra a la bodega
 // elegida y suma existencia (CR-011741: +4,32 a ALM-GRAL con CC INV, queda abierto).
-// Consumo directo: lleva obra y TAREA, BC lo mete y lo saca en el mismo movimiento y
-// lo carga a esa tarea (CR-011994: +5,76 y −5,76 en INF-HDAII, tarea 13.2). Mandarla
-// al almacén de la obra no puede costar ni la obra ni la tarea de la liquidación.
-test("almacén suma existencia en su bodega; consumo directo se liquida en la tarea", () => {
+// Consumo directo de ARTÍCULO (desde el 9 dic 2026): entra al almacén de SU OBRA con
+// el CC de la obra y SIN Proyecto/Tarea; se liquida después con boleta. Con Proyecto,
+// BC lo consumía en el mismo registro contra NACIONAL × BIENES (costo de productos
+// elaborados), y la boleta pega en costo de servicios de construcción.
+test("almacén suma existencia en su bodega; el artículo de obra entra al almacén de la obra sin proyecto", () => {
   // Desde el 24-nov-2026 el stock que se pedía a F-MADERAS entra a ALM-FAB (INV).
   process.env.BC_CC_POR_ALMACEN = "ALM-GRAL=INV,ALM-FAB=INV,F-MADERAS=F-MADERAS";
   try {
@@ -319,12 +321,68 @@ test("almacén suma existencia en su bodega; consumo directo se liquida en la ta
       lineaApp({ almacen: "ALM-GRAL" }),
       lineaApp({ almacen: "F-MADERAS" }),
       lineaApp({ almacen: "ALM-GRAL", proyecto: "VN-L.42", taskNo: "2.7" }),
-    ]));
+    ]).map((l) => ({ ...l, inventariable: true })));
     const [general, fabrica, consumo] = lines;
     assert.deepEqual([general.locationCode, general.jobNo, general.taskNo, general.ccValue], ["ALM-GRAL", "", "", "INV"]);
     assert.deepEqual([fabrica.locationCode, fabrica.jobNo, fabrica.taskNo, fabrica.ccValue], ["ALM-FAB", "", "", "INV"]);
-    assert.deepEqual([consumo.locationCode, consumo.jobNo, consumo.taskNo, consumo.ccValue], ["VN-L.42", "VN-L.42", "2.7", "VN-L.42"]);
+    assert.deepEqual([consumo.locationCode, consumo.jobNo, consumo.taskNo, consumo.ccValue], ["VN-L.42", "", "", "VN-L.42"]);
   } finally { delete process.env.BC_CC_POR_ALMACEN; }
+});
+
+// El SERVICIO sí lleva Proyecto y Tarea (regla 2 de Contabilidad): no se almacena,
+// y su compra ya pega directo en costo de servicios de construcción (NACIONAL × SERVICIOS).
+test("el servicio de una obra sigue viajando con proyecto y tarea", () => {
+  const { lines } = payloadReplaceLines(lineasOrdenParaBc([
+    lineaApp({ articuloId: "S24-0015", almacen: "ALM-GRAL", proyecto: "VN-L.42", taskNo: "2.7" }),
+  ]).map((l) => ({ ...l, inventariable: false })));
+  assert.deepEqual([lines[0].locationCode, lines[0].jobNo, lines[0].taskNo, lines[0].ccValue], ["VN-L.42", "VN-L.42", "2.7", "VN-L.42"]);
+});
+
+// Las F- de fábrica también son obras. La compra A PROYECTO de F-MADERAS entra a su
+// almacén F-MADERAS (para liquidarla ahí), no a ALM-FAB: sacarle el Proyecto en BC no
+// la convierte en stock de fábrica.
+test("el artículo de una obra F- se queda en el almacén de la obra, no se va a ALM-FAB", () => {
+  const { lines } = payloadReplaceLines(lineasOrdenParaBc([
+    lineaApp({ almacen: "F-MADERAS", proyecto: "F-MADERAS", taskNo: "1.1" }),
+  ]).map((l) => ({ ...l, inventariable: true })));
+  assert.deepEqual([lines[0].locationCode, lines[0].jobNo, lines[0].ccValue], ["F-MADERAS", "", "F-MADERAS"]);
+});
+
+// Sin el dato del tipo, el artículo va como inventario (el 97 % del catálogo): es el
+// lado que no ensucia la cuenta. Igual `conTipoDeArticulo` lo llena siempre antes de
+// escribir en BC.
+test("sin el tipo del artículo, la línea de obra NO lleva proyecto", () => {
+  const { lines } = payloadReplaceLines([item({ jobNo: "VB-5.01", taskNo: "1000", centroCosto: "VB-5.01" })]);
+  assert.equal(lines[0].jobNo, "");
+  assert.equal(lines[0].taskNo, "");
+  assert.equal(lines[0].ccValue, "VB-5.01");
+});
+
+test("marcarInventariables: el tipo de BC decide, solo en artículos con obra", () => {
+  const tipos = new Map([["M01-0147", "Inventory"], ["S24-0015", "Service"], ["M17-0008", "Non_x002D_Inventory"]]);
+  const { lineas, sinTipo } = marcarInventariables([
+    item({ itemNo: "m01-0147", jobNo: "VB-5.01", taskNo: "1000" }),
+    item({ itemNo: "S24-0015", jobNo: "VB-5.01", taskNo: "1000" }),
+    item({ itemNo: "M17-0008", jobNo: "VB-5.01", taskNo: "1000" }),
+    item({ itemNo: "M01-0147" }),                                   // sin obra: no importa
+    { tipo: "recurso", itemNo: "R-0001", jobNo: "VB-5.01", cantidad: 1, precio: 1 },
+  ], tipos);
+  assert.deepEqual(lineas.map((l) => l.inventariable), [true, false, false, undefined, undefined]);
+  assert.deepEqual(sinTipo, []);
+});
+
+test("marcarInventariables: el artículo que BC no devolvió no se adivina", () => {
+  const { lineas, sinTipo } = marcarInventariables([item({ itemNo: "X-404", jobNo: "VB-5.01", taskNo: "1" })], new Map());
+  assert.equal(lineas[0].inventariable, undefined);
+  assert.deepEqual(sinTipo, ["X-404"]);
+});
+
+test("llevaProyectoEnBc: solo el servicio con obra", () => {
+  assert.equal(llevaProyectoEnBc({ tipo: "articulo", jobNo: "VB-5.01", inventariable: false }), true);
+  assert.equal(llevaProyectoEnBc({ tipo: "articulo", jobNo: "VB-5.01", inventariable: true }), false);
+  assert.equal(llevaProyectoEnBc({ tipo: "articulo", jobNo: "VB-5.01" }), false);
+  assert.equal(llevaProyectoEnBc({ tipo: "articulo", jobNo: "", inventariable: false }), false);
+  assert.equal(llevaProyectoEnBc({ tipo: "recurso", jobNo: "VB-5.01", inventariable: false }), false);
 });
 
 test("la línea con obra y sin almacén no cae al almacén de recepción por defecto", () => {

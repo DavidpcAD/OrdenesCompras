@@ -1973,6 +1973,11 @@ export type LineaReplaceBc = {
   // Un consumo directo lleva los dos (el CC es su misma obra); una compra para
   // stock lleva solo el CC.
   centroCosto?: string;
+  // ¿El artículo es de INVENTARIO en BC (Item.Type = Inventory)? Lo llena
+  // `conTipoDeArticulo` justo antes de escribir en BC, y decide si la obra viaja
+  // como Proyecto + Tarea o se queda en el almacén de la obra (ver
+  // `llevaProyectoEnBc`). Sin dato = inventario, que es el 97 % del catálogo.
+  inventariable?: boolean;
   chargeNo?: string; chargeMethod?: string; descripcion?: string;
   // MÁQUINA a la que va el repuesto: el "N.º máquina" del parque de maquinaria de
   // Goom (Purchase Line."GomEqp Machine No.", Code[20]). En BC vive en la LÍNEA, no
@@ -2106,6 +2111,93 @@ function ccComunDeMateriales(lineas: LineaReplaceBc[]): string {
   return ccs.size === 1 && unico ? unico : "";
 }
 
+// ── EL ARTÍCULO DE UNA OBRA VA A SU ALMACÉN, NO AL PROYECTO (9 dic 2026) ──────
+// Regla de Contabilidad para pedidos y facturas:
+//   1. Artículo: Almacén, CC y AC.
+//   2. Servicio: Proyecto, Tarea, CC y AC.
+//   3. Cargo de producto: Almacén, CC y AC.
+// O sea: el artículo NUNCA lleva Proyecto. Entra al almacén de la obra (el "almacén
+// virtual", mismo código que la obra) y de ahí se liquida a la tarea con BOLETA,
+// como todo lo demás que se consume en obra.
+//
+// Hasta hoy el consumo directo viajaba con Job No. + Job Task No., y BC hacía la
+// compra y el consumo en el mismo registro. El problema es la CUENTA: ese consumo
+// sale con el grupo contable del PROVEEDOR (NACIONAL × BIENES), cuya cuenta de
+// ajuste de inventario es «Costo por productos elaborados». La liquidación por
+// boleta sale sin grupo de negocio (× BIENES) y pega en «Costo por servicios de
+// construcción», que es la correcta. Medido en los movimientos contables de BC
+// Production el 9 dic 2026 (una factura de consumo directo contra una boleta y un
+// diario de proyecto). Contabilidad tenía que reclasificar a mano cada compra así.
+//
+// El SERVICIO sí sigue con Proyecto y Tarea: no se almacena (Item.Type Service o
+// Non-Inventory), y su compra ya pega directo en costo de servicios de construcción.
+//
+// La obra no se pierde en el artículo: viaja como CENTRO DE COSTO (dimensionDeLinea)
+// y como ALMACÉN (almacenDeLinea), y el AC lo pone BC con la dimensión predeterminada
+// del almacén (verificado: las líneas a INF-HDAII sin proyecto ya salen con AC=PRO
+// INFRA, igual que con proyecto). La tarea de Ingeniería se queda en la orden para
+// quien hace la boleta.
+export function llevaProyectoEnBc(l: Pick<LineaReplaceBc, "tipo" | "jobNo" | "inventariable">): boolean {
+  return l.tipo === "articulo" && l.inventariable === false && !!(l.jobNo ?? "").trim();
+}
+
+// Le marca a cada línea de artículo CON OBRA si es de inventario, con el tipo que
+// dice BC (Item.Type: "Inventory" / "Service" / "Non_x002D_Inventory"). Solo esas
+// líneas importan: sin obra no hay Proyecto que decidir. Un artículo que BC no
+// devolvió NO se adivina — sin saber el tipo no se sabe a qué cuenta va a pegar.
+export function marcarInventariables(
+  lineas: LineaReplaceBc[],
+  tipos: Map<string, string>,
+): { lineas: LineaReplaceBc[]; sinTipo: string[] } {
+  const sinTipo: string[] = [];
+  const out = (lineas ?? []).map((l) => {
+    const itemNo = (l.itemNo ?? "").trim();
+    if (l.tipo !== "articulo" || !itemNo || !(l.jobNo ?? "").trim()) return l;
+    const tipo = tipos.get(itemNo.toUpperCase());
+    if (!tipo) { sinTipo.push(itemNo); return l; }
+    return { ...l, inventariable: tipo === "Inventory" };
+  });
+  return { lineas: out, sinTipo: [...new Set(sinTipo)] };
+}
+
+// Item.Type de BC por artículo (clave en mayúscula). API estándar, de a 15 por
+// consulta para no pasarse del largo del $filter.
+export async function bcTiposDeArticulo(itemNos: string[]): Promise<Map<string, string>> {
+  const codigos = [...new Set((itemNos ?? []).map((c) => (c ?? "").trim()).filter(Boolean))];
+  const out = new Map<string, string>();
+  if (!codigos.length) return out;
+  const cid = await getStdCompanyId();
+  for (let i = 0; i < codigos.length; i += 15) {
+    const filtro = codigos.slice(i, i + 15).map((c) => `number eq '${odataStr(c)}'`).join(" or ");
+    const res = await bcFetch(`${stdRoot()}/companies(${cid})/items?$filter=${encodeURIComponent(filtro)}&$select=number,type`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`BC ${res.status} al leer el tipo de los artículos: ${(await res.text()).slice(0, 200)}`);
+    for (const it of ((await res.json()).value ?? [])) {
+      const no = String(it.number ?? "").trim().toUpperCase();
+      if (no) out.set(no, String(it.type ?? ""));
+    }
+  }
+  return out;
+}
+
+// Lo que corre ANTES de escribir líneas en BC: sin el tipo, un artículo de obra
+// volvería a viajar con Proyecto (cuenta equivocada) o un servicio sin él (sin costo
+// en la obra). Si BC no contesta, no se escribe: es el mismo BC al que se iba a
+// escribir, así que reintentar en un momento es la salida.
+export async function conTipoDeArticulo(lineas: LineaReplaceBc[]): Promise<LineaReplaceBc[]> {
+  const conObra = (lineas ?? []).filter((l) => l.tipo === "articulo" && (l.itemNo ?? "").trim() && (l.jobNo ?? "").trim());
+  if (!conObra.length) return lineas ?? [];
+  let tipos: Map<string, string>;
+  try { tipos = await bcTiposDeArticulo(conObra.map((l) => l.itemNo!)); }
+  catch (e) {
+    throw new Error(`no se pudo leer en Business Central si los artículos de obra son de inventario o servicio (${String((e as Error)?.message ?? e)}). No se tocó el pedido: reintentá en un momento.`);
+  }
+  const { lineas: out, sinTipo } = marcarInventariables(lineas, tipos);
+  if (sinTipo.length) {
+    throw new Error(`Business Central no devolvió el artículo ${sinTipo.join(", ")}, así que no se sabe si es de inventario o servicio. No se tocó el pedido: revisá que el código exista en BC.`);
+  }
+  return out;
+}
+
 export function payloadReplaceLines(lineasIn: LineaReplaceBc[]): { lines: Record<string, unknown>[]; omitidas: string[] } {
   const lines: Record<string, unknown>[] = [];
   const omitidas: string[] = [];
@@ -2206,10 +2298,15 @@ export function payloadReplaceLines(lineasIn: LineaReplaceBc[]): { lines: Record
     // allá lo tiene. Mismo criterio que la variante, que también sale de un catálogo
     // de BC y por eso no se le cambia la caja.
     const maquina = (l.maquinaNo ?? "").trim();
+    // Proyecto y Tarea SOLO en el servicio (ver `llevaProyectoEnBc`). El artículo de
+    // inventario de una obra va a su almacén, con el CC de la obra, y se liquida
+    // después con boleta. Vacío no borra nada: es lo que ya viaja en toda compra
+    // para stock.
+    const conProyecto = llevaProyectoEnBc(l);
     const linea: Record<string, unknown> = {
       type: "Item", itemNo, locationCode: l.locationCode ?? "",
       quantity: cantidad, directUnitCost: precio, lineDiscountPct: Number(l.descuentoPct) || 0,
-      jobNo: l.jobNo ?? "", taskNo: l.taskNo ?? "",
+      jobNo: conProyecto ? (l.jobNo ?? "") : "", taskNo: conProyecto ? (l.taskNo ?? "") : "",
       ...dimensionDeLinea(l),
     };
     // Unidad y variante EN BLANCO no se mandan: mandarlas vacías no es "que BC
@@ -2429,8 +2526,11 @@ export type ResultadoReplace = {
   avisoIva?: string;
 };
 
-export async function bcReplaceOrderLines(orderNo: string, lineas: LineaReplaceBc[]): Promise<ResultadoReplace> {
+export async function bcReplaceOrderLines(orderNo: string, lineasIn: LineaReplaceBc[]): Promise<ResultadoReplace> {
   if (!orderNo) throw new Error("Falta el número de pedido de BC.");
+  // Todo lo que escribe líneas pasa por acá (crear al enviar, editar, devolver), así
+  // que acá se decide —con el tipo que dice BC— qué línea de obra lleva Proyecto.
+  const lineas = await conTipoDeArticulo(lineasIn);
   const { lines, omitidas } = payloadReplaceLines(lineas);
   if (!lines.length) throw new Error("Ninguna línea de la orden es válida para BC.");
   const cid = await getStdCompanyId();

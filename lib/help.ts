@@ -171,7 +171,7 @@ const ORDEN_EDITAR: HelpEntry = {
     "Agregá o quitá líneas y corregí cantidades y precios.",
     "Con “+ De solicitudes” le sumás a esta orden líneas de solicitud que quedaron pendientes por ordenar (la que faltó de esta misma solicitud, o material de otra que se le pueda sumar al proveedor).",
     "Con “Agregar artículo suelto” metés un material del catálogo que nadie solicitó (la orden se reabrió y le falta una línea, por ejemplo). Esa línea queda marcada como Manual y no descuenta saldo de ninguna solicitud.",
-    "En la columna Destino, tocá “Cambiar obra/tarea” (o “Asignar obra”) para corregir a qué obra se carga la línea y con qué tarea. Con obra, el material se consume en la obra; sin obra entra al almacén.",
+    "En la columna Destino, tocá “Cambiar obra/tarea” (o “Asignar obra”) para corregir a qué obra se carga la línea y con qué tarea. Con obra, el material entra al almacén de la obra y se liquida a la tarea con boleta; sin obra entra al almacén de recepción.",
     "Revisá el total; guardá los cambios.",
     "Cuando esté lista, enviala a aprobación.",
   ],
@@ -235,7 +235,7 @@ const NUEVA: HelpEntry = {
   detalle: [
     "Se arma tomando líneas de solicitudes de Ingeniería.",
     "El precio que pongas es el costo unitario que se manda a Business Central.",
-    "La columna Destino muestra UNA sola cosa por línea: si el ingeniero la pidió como consumo directo, la obra y su tarea (el material se carga a esa obra y no suma inventario); si la pidió a almacén, el almacén / centro de costo que eligió. Una compra para stock no pide tarea.",
+    "La columna Destino muestra UNA sola cosa por línea: si el ingeniero la pidió como consumo directo, la obra y su tarea (el material entra al almacén de esa obra y se liquida a la tarea con boleta); si la pidió a almacén, el almacén / centro de costo que eligió. Una compra para stock no pide tarea.",
   ],
   pasos: [
     "Confirmá el proveedor (hereda términos y moneda), la moneda y el almacén de recepción.",
@@ -256,7 +256,7 @@ const DIRECTA: HelpEntry = {
   resumen: "Compra que no viene de una solicitud de Ingeniería.",
   detalle: [
     "Para comprar material que no pasó por una solicitud: agregás los artículos del catálogo directamente.",
-    "Cada línea puede ir a una obra (con su tarea) o quedarse sin obra. Sin obra el material entra al almacén de recepción y suma inventario; con obra, Business Central lo registra como consumo de esa obra y el inventario no sube. Así se compra un servicio para un proyecto sin pasar por Ingeniería.",
+    "Cada línea puede ir a una obra (con su tarea) o quedarse sin obra. Sin obra el material entra al almacén de recepción y suma inventario; con obra, el material entra al almacén de esa obra y se liquida a la tarea con boleta, y un servicio se carga directo a la obra y su tarea. Así se compra un servicio para un proyecto sin pasar por Ingeniería.",
   ],
   pasos: [
     "Elegí el proveedor (hereda términos y moneda), la moneda y el almacén de recepción.",

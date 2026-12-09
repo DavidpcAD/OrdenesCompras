@@ -632,8 +632,8 @@ export function OrdenDetalle({
                         ) : <span className="ds-muted">—</span>}</td>
                         <td>{formatDate(r.fechaFactura)}</td>
                         <td>{formatDate(r.fechaRegistro)}</td>
-                        {/* A dónde fue el material de ESTA factura: consumo de obra
-                            (no sube el stock) o entrada al almacén. Una factura puede
+                        {/* A dónde fue el material de ESTA factura: a una obra (al almacén
+                            de la obra, para liquidar con boleta) o al almacén. Una factura puede
                             traer las dos cosas; el detalle de abajo lo abre por línea. */}
                         <td className="ds-body-sm">{(() => {
                           const d = destinoDeRecepcion(r, orden);
@@ -700,10 +700,13 @@ export function OrdenDetalle({
                                     <div>
                                       <div className="ds-strong">{ol?.descripcion ?? `Línea ${rl.ordenLineaId}`}</div>
                                       {ol?.articuloId && <div className="ds-body-sm ds-muted">{ol.articuloId}</div>}
-                                      {/* Acá se resuelve la factura mixta: qué línea se
-                                          consumió en la obra y cuál entró al almacén. */}
+                                      {/* Acá se resuelve la factura mixta: qué línea era
+                                          para una obra y cuál entró al almacén. No dice si
+                                          se consumió: hasta el 9 dic 2026 el artículo de
+                                          obra se consumía al registrar; desde ahí entra al
+                                          almacén de la obra y se liquida con boleta. */}
                                       {ol && (ol.proyecto
-                                        ? <div className="ds-body-sm ds-muted">Consumo de la obra <span className="ds-strong">{ol.proyecto}</span>{ol.taskNo ? ` · tarea ${ol.taskNo}` : ""} — no suma inventario</div>
+                                        ? <div className="ds-body-sm ds-muted">Para la obra <span className="ds-strong">{ol.proyecto}</span>{ol.taskNo ? ` · tarea ${ol.taskNo}` : ""}</div>
                                         : <div className="ds-body-sm ds-muted">Entró al almacén <span className="ds-strong">{ol.almacen || "—"}</span></div>)}
                                       {/* Y para QUÉ EQUIPO era el repuesto. Acá NO va
                                           `DestinoLinea`: las dos líneas de arriba son

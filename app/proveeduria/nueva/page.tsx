@@ -970,7 +970,7 @@ export default function ArmarOrdenPage() {
               }}>Guardar</Button>
           </>}>
           <p className="ds-body-sm ds-muted" style={{ marginBottom: 16 }}>{[editObra.articuloId, editObra.descripcion].filter(Boolean).join(" — ")}</p>
-          <Field label="Obra" help="Con obra, el material se carga como CONSUMO de esa obra y no suma inventario. Sin obra, entra al almacén / centro de costo de la línea.">
+          <Field label="Obra" help="Con obra, el material entra al almacén de esa obra y se liquida a la tarea con boleta (un servicio se carga directo a la obra). Sin obra, entra al almacén / centro de costo de la línea.">
             <Combobox items={obrasConVacio} value={editObra.proyecto}
               onChange={(k) => { setEditObra({ ...editObra, proyecto: k, tarea: "" }); if (k) cargarTareas(k); }}
               getKey={(o) => o.codigo} getLabel={etiquetaObra} getSearch={(o) => `${o.codigo} ${o.nombre}`} placeholder="Sin obra…" />
