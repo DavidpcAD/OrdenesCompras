@@ -804,16 +804,16 @@ export default function OrdenDirectaPage() {
               No se pudieron cargar las variantes de este material. Si requiere variante, la orden podría fallar en Business Central.
             </div>
           )}
-          {/* Lo que NO es obvio y ya nos mordió una vez: con Job No. la recepción se
-              carga como consumo de la obra y el stock no sube. Se dice en la
-              pantalla, no en un comentario del código. */}
+          {/* Lo que NO es obvio: desde el 9 dic 2026 el ARTÍCULO de una obra entra al
+              almacén de la obra (sin Proyecto en BC) y se liquida con boleta; solo el
+              servicio se carga directo a la obra y su tarea. Ver `llevaProyectoEnBc`. */}
           {rows.some((r) => r.obra) && (
             <div className="ds-callout mb-4" role="status" style={{ margin: "12px 16px" }}>
               <div>
                 <div className="ds-callout__title">Hay líneas cargadas a una obra</div>
                 <div className="ds-callout__body">
-                  En Business Central esas líneas se registran como <span className="ds-strong">consumo de la obra</span>: el material no suma inventario.
-                  Las líneas sin obra sí entran al almacén de recepción elegido arriba.
+                  El material de esas líneas <span className="ds-strong">entra al almacén de la obra</span> y se liquida a la tarea con boleta; un servicio se carga directo a la obra y su tarea.
+                  Las líneas sin obra entran al almacén de recepción elegido arriba.
                 </div>
               </div>
             </div>

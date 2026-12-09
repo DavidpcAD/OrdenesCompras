@@ -144,8 +144,8 @@ export function DestinoOrden({ orden, inline = false, className }: {
   const masAlm = alms.length > 1 ? ` +${alms.length - 1}` : "";
   const obraTxt = obras.length ? `obra ${obras[0]}${obras.length > 1 ? ` +${obras.length - 1}` : ""}` : "";
   const title = [
-    alms.length ? `Recepción en ${alms.join(" · ")}` : "Consumo directo (no entra a bodega)",
-    obras.length ? `Se carga como consumo de ${obras.join(" · ")}` : "",
+    alms.length ? `Recepción en ${alms.join(" · ")}` : "Consumo directo",
+    obras.length ? `Para ${obras.join(" · ")}: el material entra al almacén de la obra y se liquida con boleta` : "",
   ].filter(Boolean).join(" · ");
   const texto = (
     <>
