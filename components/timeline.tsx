@@ -98,6 +98,9 @@ function etiqueta(m: Movimiento): string {
     // como una boleta (ver lib/liquidar-obra.ts). El detalle dice qué y contra qué tarea.
     if (m.tipoMovimiento === "obra_liquidada") return "Liquidado a la obra";
     if (m.tipoMovimiento === "obra_sin_liquidar") return "⚠ Material en el almacén de la obra sin liquidar";
+    // Corrección del 9 dic 2026 a los pedidos vivos: el artículo de obra dejó de llevar
+    // Proyecto/Tarea en BC (iba a la cuenta equivocada). El detalle dice qué se hizo.
+    if (m.tipoMovimiento === "bc_sin_proyecto") return "Business Central: el material de obra ahora va al almacén de la obra";
     if (m.tipoMovimiento === "bc_alineado") return "La orden y Business Central coinciden";
   }
   if (m.entidad === "pedido") {
@@ -159,6 +162,7 @@ function colorPunto(m: Movimiento): string {
       case "bc_alineado": return "var(--ds-color-green-200)";  // verificado y coincide
       case "obra_liquidada": return "var(--ds-color-green-100)";   // consumido a la obra y su tarea
       case "obra_sin_liquidar": return "var(--ds-color-red-100)";  // quedó en el almacén de la obra
+      case "bc_sin_proyecto": return "var(--ds-color-gray-300)";     // corrección de líneas en BC, sin cambio de montos
       case "eliminado": return "var(--ds-color-red-100)";
     }
   }

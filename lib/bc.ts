@@ -6,6 +6,7 @@
 // de BC_BASE_URL (o de BC_TENANT_ID/BC_ENVIRONMENT).
 
 import type { OrdenLinea } from "./types.ts";
+import type { LineaBcDestino, DestinoLineaBc } from "./destino-lineas.ts";
 import { claveVariante } from "./variantes.ts";
 import { codigoDeItem } from "./unidad.ts";
 import { almacenDeLinea, almacenVigente } from "./helpers.ts";
@@ -1830,6 +1831,62 @@ export async function bcActualizarPreciosPedido(
   return String(d?.value ?? "").trim();
 }
 
+// Las líneas del pedido CON su Proyecto, por AdelantePO_GetOrderLines: es el único canal
+// que lo trae (la página custom purchaseLines y la estándar no). Lo usa la corrección de
+// destino (lib/destino-lineas.ts) para saber qué líneas siguen con Proyecto.
+export async function bcLineasConProyecto(orderNo: string): Promise<{ status: string; lineas: LineaBcDestino[] }> {
+  const no = (orderNo ?? "").trim();
+  if (!no) throw new Error("Falta el número de pedido de BC.");
+  const cid = await getStdCompanyId();
+  const res = await bcFetch(`${odataRoot()}/AdelantePO_GetOrderLines?company=${encodeURIComponent(cid)}`, {
+    method: "POST", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ orderNo: no }),
+  });
+  if (!res.ok) throw new Error(mensajeBc((await res.text()).slice(0, 600)) || `BC ${res.status} al leer las líneas de ${no}`);
+  const d: any = await res.json().catch(() => ({}));
+  const payload = JSON.parse(String(d?.value ?? "{}"));
+  return {
+    status: String(payload?.status ?? "").trim(),
+    lineas: (payload?.lines ?? []).map((r: any) => ({
+      lineNo: Number(r.lineNo ?? 0) || 0,
+      tipo: tipoLineaBc(r.type, r.typeNo),
+      itemNo: String(r.no ?? "").trim(),
+      variantCode: String(r.variantCode ?? "").trim(),
+      almacen: String(r.locationCode ?? "").trim(),
+      cantidad: Number(r.quantity ?? 0) || 0,
+      recibida: Number(r.quantityReceived ?? 0) || 0,
+      jobNo: String(r.jobNo ?? "").trim(),
+    })),
+  };
+}
+
+// CORREGIR EL DESTINO de líneas de un pedido que ya tiene recepciones (quitarle el
+// Proyecto al artículo de inventario, ponerle almacén al cargo), vía
+// AdelantePO_UpdateLineDestinations (AdelanteAPI 1.2.36.0). Todo o nada, como
+// UpdateLinePrices: valida todas, reabre si estaba lanzado, y la línea recibida a medias
+// la PARTE (lo recibido se queda como entró, lo pendiente pasa a una línea nueva). El
+// pedido queda ABIERTO: relanzarlo lo decide quien llama.
+export async function bcCorregirDestinoLineas(orderNo: string, lineas: DestinoLineaBc[]): Promise<string> {
+  if (!orderNo) throw new Error("Falta el número de pedido de BC.");
+  if (!lineas.length) throw new Error("No vino ninguna línea que corregir.");
+  const cid = await getStdCompanyId();
+  const res = await bcFetch(`${odataRoot()}/AdelantePO_UpdateLineDestinations?company=${encodeURIComponent(cid)}`, {
+    method: "POST", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ orderNo, linesJson: JSON.stringify(lineas) }),
+  });
+  if (!res.ok) {
+    const txt = (await res.text()).slice(0, 600);
+    if (res.status === 404 || (res.status === 400 && /UpdateLineDestinations/i.test(txt) && /segment|segmento|not found|no se encontr/i.test(txt))) {
+      throw new Error("Business Central todavía no tiene la acción para corregir el destino de las líneas (AdelantePO_UpdateLineDestinations): hay que publicar la extensión AdelanteAPI 1.2.36.0. No se cambió nada.");
+    }
+    throw new Error(mensajeBc(txt) || `BC ${res.status} al corregir el destino de las líneas`);
+  }
+  const d: any = await res.json().catch(() => ({}));
+  return String(d?.value ?? "").trim();
+}
+
 // AMAZON PAGADO CON TARJETA. Antes de registrar la factura, al pedido hay que ponerle
 // la FORMA DE PAGO (la tarjeta que escoge el usuario) y una DIMENSIÓN en el encabezado
 // (p.ej. TM = G-GASTOS TARJETAS). Lo hace el codeunit "Adelante PO Actions"
@@ -2198,6 +2255,32 @@ export async function conTipoDeArticulo(lineas: LineaReplaceBc[]): Promise<Linea
   return out;
 }
 
+// EL ALMACÉN DEL CARGO (regla de Contabilidad, 9 dic 2026: Cargo = Almacén + CC + AC).
+// El cargo salía sin almacén y por eso sin AC, que en BC lo pone la dimensión por
+// defecto del almacén. No sirve cualquier almacén: ALM-GRAL amarra CC=INV con «Igual
+// código», así que un flete de obra con ALM-GRAL no se podría registrar. Se usa el de
+// las líneas de material que viajan con el MISMO CC que el cargo: esa pareja almacén ×
+// CC ya la aceptó BC en el mismo pedido. Si hay varias, la de mayor importe (es a la
+// que BC le reparte la mayor parte del flete). Sin CC en el cargo, o sin una línea que
+// lo comparta, no se manda: se queda como hasta ahora y BC no tiene nada que rechazar.
+// Mandarlo es seguro contra el codeunit VIEJO (antes de 1.2.36.0): lee clave por clave
+// y no conoce esta, así que el cargo entra igual, sin almacén.
+export function almacenDelCargo(ccCargo: string, lineas: LineaReplaceBc[]): string {
+  const cc = (ccCargo ?? "").trim();
+  if (!cc) return "";
+  let mejor = { loc: "", importe: -1 };
+  for (const l of lineas ?? []) {
+    if (l.tipo === "cargo") continue;
+    const cantidad = Number(l.cantidad) || 0;
+    const loc = (l.locationCode ?? "").trim();
+    if (cantidad <= 0 || !loc) continue;
+    if ((dimensionDeLinea(l).ccValue ?? "").trim() !== cc) continue;
+    const importe = cantidad * (Number(toBcAmount(l.precio)) || 0);
+    if (importe > mejor.importe) mejor = { loc, importe };
+  }
+  return mejor.loc;
+}
+
 export function payloadReplaceLines(lineasIn: LineaReplaceBc[]): { lines: Record<string, unknown>[]; omitidas: string[] } {
   const lines: Record<string, unknown>[] = [];
   const omitidas: string[] = [];
@@ -2227,10 +2310,13 @@ export function payloadReplaceLines(lineasIn: LineaReplaceBc[]): { lines: Record
       // flete de un camión con repuestos de tres máquinas fue de una sola. El costo
       // del flete llega a cada máquina por el reparto, sobre las líneas de artículo
       // que sí la llevan.
+      const dimCargo = dimensionDeCargo(l, ccDeLasLineas);
+      const almCargo = almacenDelCargo(dimCargo.ccValue ?? "", lineas);
       lines.push({
         type: "Charge", itemChargeNo: chargeNo, description: l.descripcion || chargeNo,
         quantity: cantidad, directUnitCost: precio, chargeMethod: l.chargeMethod || "Amount",
-        ...dimensionDeCargo(l, ccDeLasLineas),
+        ...(almCargo ? { locationCode: almCargo } : {}),
+        ...dimCargo,
       });
       continue;
     }
