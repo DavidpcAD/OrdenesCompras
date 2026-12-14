@@ -5,8 +5,8 @@
 // Lo que devuelven /api/bc/registrar, /api/bc/recibir y /api/bc/liquidar-obra.
 export type LiquidacionVista = {
   recepcion: string;
-  liquidadas: { itemNo: string; variantCode: string; jobNo: string; taskNo: string; cantidad?: number }[];
-  pendientes: { itemNo: string; variantCode: string; jobNo?: string; taskNo?: string; motivo: string }[];
+  liquidadas: { itemNo: string; variantCode: string; jobNo: string; taskNo: string; cantidad?: number; maquinaNo?: string }[];
+  pendientes: { itemNo: string; variantCode: string; jobNo?: string; taskNo?: string; maquinaNo?: string; motivo: string }[];
   error?: string;
 };
 
@@ -16,7 +16,7 @@ export type LiquidacionVista = {
 //                el proyecto en la línea, o un artículo que no es de inventario).
 export type EstadoLiq = "liquidado" | "pendiente" | "cargado";
 
-export type LineaParaLiq = { tipo?: string; itemNo?: string; variantCode?: string; obra?: string; taskNo?: string };
+export type LineaParaLiq = { tipo?: string; itemNo?: string; variantCode?: string; obra?: string; taskNo?: string; maquinaNo?: string };
 
 const may = (s: unknown) => String(s ?? "").trim().toUpperCase();
 
@@ -30,9 +30,12 @@ export function esConsumoDirecto(l: LineaParaLiq): boolean {
 // cargado al registrar.
 export function estadoDeLiquidacion(l: LineaParaLiq, liq: LiquidacionVista | null | undefined, alReintentar = false): { estado?: EstadoLiq; motivo?: string } {
   if (!liq || !esConsumoDirecto(l)) return {};
-  const es = (x: { itemNo: string; variantCode: string; jobNo?: string; taskNo?: string }) =>
+  // La máquina distingue el mismo repuesto para dos máquinas; solo cuenta si los dos
+  // lados la traen (las respuestas viejas y las obras no la tienen).
+  const es = (x: { itemNo: string; variantCode: string; jobNo?: string; taskNo?: string; maquinaNo?: string }) =>
     may(x.itemNo) === may(l.itemNo) && may(x.variantCode) === may(l.variantCode)
-    && (!x.jobNo || may(x.jobNo) === may(l.obra)) && (!x.taskNo || may(x.taskNo) === may(l.taskNo));
+    && (!x.jobNo || may(x.jobNo) === may(l.obra)) && (!x.taskNo || may(x.taskNo) === may(l.taskNo))
+    && (!x.maquinaNo || !may(l.maquinaNo) || may(x.maquinaNo) === may(l.maquinaNo));
   if ((liq.liquidadas ?? []).some(es)) return { estado: "liquidado" };
   const p = (liq.pendientes ?? []).find(es);
   if (p) return { estado: "pendiente", motivo: p.motivo };

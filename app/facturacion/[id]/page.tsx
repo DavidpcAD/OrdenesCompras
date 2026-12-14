@@ -722,7 +722,7 @@ export default function RegistrarFacturaPage() {
         // artículo de consumo directo entró al almacén de la obra y se liquidó a su
         // tarea; el servicio, cargado a la obra y su tarea.
         const consumo: ConsumoObra[] = detalle.filter((d) => d.obra).map((d) => {
-          const liq = estadoDeLiquidacion({ tipo: d.l.tipo, itemNo: d.l.articuloId, variantCode: d.l.variantCode, obra: d.l.proyecto, taskNo: d.l.taskNo }, p.liquidacion);
+          const liq = estadoDeLiquidacion({ tipo: d.l.tipo, itemNo: d.l.articuloId, variantCode: d.l.variantCode, obra: d.l.proyecto, taskNo: d.l.taskNo, maquinaNo: d.l.maquinaNo }, p.liquidacion);
           return {
             obra: d.obra!.codigo, obraNombre: d.obra!.nombre, taskNo: d.l.taskNo,
             itemNo: d.l.articuloId, desc: d.l.descripcion, unidad: d.l.unidad, cantidad: d.qty,

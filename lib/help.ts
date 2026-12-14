@@ -341,7 +341,7 @@ const RECIBIR: HelpEntry = {
   ],
   tips: [
     "Podés recibir parcial: registrás lo que llegó y la orden queda abierta para el resto.",
-    "El material de una obra con tarea (consumo directo) entra al almacén de la obra y la app lo liquida sola a esa tarea, como una boleta. Si BC no deja, el resumen lo dice y trae “Reintentar liquidación”.",
+    "El material de una obra con tarea (consumo directo) entra al almacén de la obra y la app lo liquida sola a esa tarea, como una boleta. El repuesto que es para una máquina se liquida con esa máquina, para que quede en su historial. Si BC no deja, el resumen lo dice y trae “Reintentar liquidación”.",
     "La foto se comprime en el teléfono antes de subirla: no consume datos ni llena la base.",
     "Usá “Vista previa” para revisar antes de registrar en BC (en la computadora).",
   ],
