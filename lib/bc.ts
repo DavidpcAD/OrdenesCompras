@@ -2413,7 +2413,16 @@ export function payloadReplaceLines(lineasIn: LineaReplaceBc[]): { lines: Record
     // O sea: si la 1.2.9.0 no está desplegada, la línea entra igual (sin máquina) y
     // nada revienta — el dato empieza a llegar solo cuando se publique la versión
     // que lo lee.
-    if (maquina) linea.maquinaNo = maquina;
+    //
+    // PERO solo junto con el Proyecto (14 dic 2026). Goom no deja REGISTRAR una línea
+    // de compra con máquina y sin Project No. («Project No. must have a value»): en BC
+    // no hay ni una compra con máquina que se haya registrado sin proyecto. Desde que
+    // el artículo de inventario va al almacén sin Proyecto (`llevaProyectoEnBc`), el
+    // repuesto con máquina se trababa al facturar. Ahora la máquina NO va en la línea
+    // de compra: se queda en la orden y viaja en la LIQUIDACIÓN, que la pone en el
+    // diario de proyectos (lib/liquidar-obra.ts), donde queda el historial de la
+    // máquina igual que antes.
+    if (maquina && conProyecto) linea.maquinaNo = maquina;
     lines.push(linea);
   }
   return { lines, omitidas };
@@ -5000,6 +5009,25 @@ export type EntradaAbiertaBc = {
   restante: number; documentNo: string; documentLineNo: number; fecha: string;
 };
 
+// Las líneas de TODAS las recepciones registradas de un pedido, con la línea del
+// pedido de la que salió cada una (`orderLineNo`). Es lo que dice a qué línea de la
+// orden —y por lo tanto a qué máquina— fue lo que entró, cuando un mismo repuesto va
+// para varias máquinas: el registro manda cantidades por ARTÍCULO y BC decide qué
+// línea recibe. API custom `postedReceiptLines` (la del cargo sobre recepción).
+export type LineaRecepcionBc = { documentNo: string; lineNo: number; orderLineNo: number; itemNo: string; variantCode: string };
+export async function bcLineasRecepcionDelPedido(orderNo: string): Promise<LineaRecepcionBc[]> {
+  const no = (orderNo ?? "").trim();
+  if (!no) return [];
+  const rows = await listCustom("purchasing",
+    `postedReceiptLines?$filter=${encodeURIComponent(`orderNo eq '${odataStr(no)}'`)}&$select=documentNo,lineNo,orderLineNo,no,variantCode`);
+  return rows
+    .map((r: any) => ({
+      documentNo: String(r.documentNo ?? "").trim(), lineNo: Number(r.lineNo) || 0,
+      orderLineNo: Number(r.orderLineNo) || 0, itemNo: String(r.no ?? "").trim(), variantCode: String(r.variantCode ?? "").trim(),
+    }))
+    .filter((l) => l.documentNo && l.lineNo > 0 && l.orderLineNo > 0);
+}
+
 // Las recepciones registradas de un pedido (N.º CR-… y fecha), sin repetir. Sirve para
 // saber cuál dejó el registro que se acaba de hacer: PostInvoice devuelve el N.º de la
 // FACTURA, no el de la recepción que crea junto con ella.
@@ -5076,7 +5104,28 @@ export async function bcAsignarTareaEnAlmacen(entryNo: number, jobNo: string, ta
   return null;
 }
 
-export type ConsumoObraBc = { ok: boolean; mensaje: string };
+// `maquinaEnBc`: la máquina que quedó en el movimiento de proyecto, leída de lo que
+// devuelve el codeunit (desde AdelanteAPI 1.2.40.0). undefined = BC no dijo nada.
+export type ConsumoObraBc = { ok: boolean; mensaje: string; maquinaEnBc?: string };
+
+// La versión de BC que lleva la máquina al consumo todavía no está publicada: la API
+// de consumo no conoce el campo `machineNo` y BC contesta 400 con su nombre adentro.
+export function faltaMaquinaEnConsumo(texto: string): boolean {
+  return /machineNo/i.test(texto) && /(could not find|no se encontr|property|propiedad)/i.test(texto);
+}
+export const AVISO_FALTA_MAQUINA_EN_BC =
+  "BC todavía no tiene la versión de la extensión que pone la máquina en el consumo (AdelanteAPI 1.2.40.0). " +
+  "El repuesto quedó en el almacén sin liquidar; cuando esté publicada se liquida con su máquina desde «Reintentar liquidación»";
+
+// Las máquinas que quedaron en los movimientos de proyecto, del JSON que devuelve el
+// codeunit en `result` ([{itemNo, entryNo, …, machineNo}]). undefined si no se puede leer.
+function maquinaDelResultado(result: unknown): string | undefined {
+  try {
+    const filas = JSON.parse(String(result ?? ""));
+    if (!Array.isArray(filas) || !filas.length || !filas.some((f) => f && "machineNo" in f)) return undefined;
+    return String(filas.find((f) => String(f?.machineNo ?? "").trim())?.machineNo ?? "").trim();
+  } catch { return undefined; }
+}
 
 // Consume en la obra y su tarea los movimientos dados, con la operación de BC que usa
 // Boletas (materialConsumptionOperations → codeunit "GJW Material Consumption"):
@@ -5084,8 +5133,11 @@ export type ConsumoObraBc = { ok: boolean; mensaje: string };
 // orden a propósito: el consumo corre al validar `executeConsumption`, así que todo lo
 // demás (la fecha incluida) tiene que llegar antes. Mismas dos formas de llamarla que
 // usa Digitación, las dos con la compañía explícita.
+//
+// `maquinaNo`: la máquina del repuesto (desde AdelanteAPI 1.2.40.0). Solo se manda si
+// viene: Boletas y las obras no la usan, y así siguen funcionando con cualquier versión.
 export async function bcConsumirEnObra(p: {
-  entryNos: number[]; jobNo: string; jobTaskNo: string; documentNo: string; realizadoPor?: string; postingDate?: string;
+  entryNos: number[]; jobNo: string; jobTaskNo: string; documentNo: string; realizadoPor?: string; postingDate?: string; maquinaNo?: string;
 }): Promise<ConsumoObraBc> {
   const cuerpo: Record<string, unknown> = {
     itemLedgerEntryNos: p.entryNos.join(","),
@@ -5093,6 +5145,8 @@ export async function bcConsumirEnObra(p: {
     realizadoPor: nombreRealizadoPor(p.realizadoPor),
   };
   if (/^\d{4}-\d{2}-\d{2}$/.test(p.postingDate ?? "")) cuerpo.postingDate = p.postingDate;
+  const maquina = (p.maquinaNo ?? "").trim();
+  if (maquina) cuerpo.machineNo = maquina;
   cuerpo.executeConsumption = true;
   const cid = await getCompanyId();
   const intentos = [
@@ -5107,12 +5161,13 @@ export async function bcConsumirEnObra(p: {
       body: JSON.stringify(cuerpo),
     });
     const texto = await res.text();
+    if (maquina && res.status === 400 && faltaMaquinaEnConsumo(texto)) throw new Error(AVISO_FALTA_MAQUINA_EN_BC);
     if (res.status === 400 || res.status === 404) { ultimo = `${res.status}: ${texto.slice(0, 250)}`; continue; }
     if (!res.ok) throw new Error(`BC ${res.status} al liquidar: ${texto.slice(0, 250)}`);
     let d: any = {};
     try { d = JSON.parse(texto); } catch { /* sin cuerpo legible */ }
     if (d?.success === false) return { ok: false, mensaje: String(d?.result || d?.message || "BC no confirmó el consumo").replace(/^Error:\s*/, "") };
-    return { ok: true, mensaje: String(d?.result ?? "") };
+    return { ok: true, mensaje: String(d?.result ?? ""), maquinaEnBc: maquina ? maquinaDelResultado(d?.result) : undefined };
   }
   throw new Error(`BC no aceptó la operación de consumo (${ultimo})`);
 }

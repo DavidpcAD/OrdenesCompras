@@ -918,23 +918,44 @@ test("lineasOrdenParaBc conserva el tipo de cada línea", () => {
 // SQL de la app, en BC el gasto no tiene dueño y ninguna máquina sabe qué le costó.
 // Estas pruebas cuidan el contrato de las cuatro puntas: `maquinaNo` en la app,
 // `maquinaNo` en el linesJson, la columna de SQL y el campo de BC.
-test("la línea de artículo lleva el N.º de máquina a BC", () => {
-  const { lines, omitidas } = payloadReplaceLines([item({ maquinaNo: "MAQ00017" })]);
+//
+// Desde el 14 dic 2026 la máquina va en la línea de compra SOLO si la línea lleva
+// Proyecto: Goom no deja registrar una compra con máquina y sin Project No. El
+// repuesto de inventario (al almacén, sin Proyecto) deja la máquina en la orden y la
+// liquidación la pone en el diario de proyectos (lib/liquidar-obra.ts).
+const servicioDeObra = (p: Partial<LineaReplaceBc> = {}) =>
+  item({ itemNo: "S24-0001", jobNo: "MAQ", taskNo: "CMAQ", locationCode: "MAQ", inventariable: false, ...p });
+
+test("la línea que va con Proyecto lleva el N.º de máquina a BC", () => {
+  const { lines, omitidas } = payloadReplaceLines([servicioDeObra({ maquinaNo: "MAQ00017" })]);
   assert.equal(omitidas.length, 0);
+  assert.equal(lines[0].jobNo, "MAQ");
   assert.equal(lines[0].maquinaNo, "MAQ00017");
+});
+
+test("el repuesto de inventario NO lleva la máquina a BC: va sin Proyecto y Goom no lo dejaría registrar", () => {
+  for (const l of [
+    item({ jobNo: "MAQ", taskNo: "CMAQ", locationCode: "MAQ", inventariable: true, maquinaNo: "MAQ00017" }),
+    item({ jobNo: "MAQ", taskNo: "CMAQ", locationCode: "MAQ", maquinaNo: "MAQ00017" }),   // sin dato = inventario
+    item({ maquinaNo: "MAQ00017" }),                                                       // sin obra
+  ]) {
+    const { lines } = payloadReplaceLines([l]);
+    assert.equal(lines[0].jobNo, "");
+    assert.ok(!("maquinaNo" in lines[0]));
+  }
 });
 
 // El código sale del catálogo que la app le lee a BC, así que ya viene escrito como
 // allá lo tiene: solo se le quitan los espacios (mismo criterio que la variante).
 test("el N.º de máquina viaja sin espacios y sin cambiarle la caja", () => {
-  assert.equal(payloadReplaceLines([item({ maquinaNo: " MAQ00017 " })]).lines[0].maquinaNo, "MAQ00017");
+  assert.equal(payloadReplaceLines([servicioDeObra({ maquinaNo: " MAQ00017 " })]).lines[0].maquinaNo, "MAQ00017");
 });
 
 // Vacía NO se manda, por lo mismo que la unidad y la variante: una clave en blanco
 // no es "dejá lo que había", es borrarlo.
 test("sin máquina NO se manda la clave", () => {
   for (const v of [undefined, "", "   "]) {
-    const { lines } = payloadReplaceLines([item({ maquinaNo: v })]);
+    const { lines } = payloadReplaceLines([servicioDeObra({ maquinaNo: v })]);
     assert.ok(!("maquinaNo" in lines[0]), String(v));
   }
 });
@@ -967,9 +988,9 @@ test("el recurso lleva máquina y el activo fijo no", () => {
 // en una sola el costo queda sin dueño. El payload tiene que respetar ese reparto.
 test("una línea por máquina llega a BC como una línea por máquina", () => {
   const { lines } = payloadReplaceLines([
-    item({ cantidad: 1, maquinaNo: "MAQ00017" }),
-    item({ cantidad: 1, maquinaNo: "MAQ00018" }),
-    item({ cantidad: 1, maquinaNo: "MAQ00020" }),
+    servicioDeObra({ cantidad: 1, maquinaNo: "MAQ00017" }),
+    servicioDeObra({ cantidad: 1, maquinaNo: "MAQ00018" }),
+    servicioDeObra({ cantidad: 1, maquinaNo: "MAQ00020" }),
   ]);
   assert.deepEqual(lines.map((l) => l.maquinaNo), ["MAQ00017", "MAQ00018", "MAQ00020"]);
 });
@@ -990,10 +1011,13 @@ test("lineasOrdenParaBc copia el N.º de máquina de la línea de la orden", () 
 
 // De punta a punta, que es lo que importa: de la OrdenLinea de SQL al JSON que
 // recibe el codeunit, sin pasos manuales en el medio.
-test("de la línea de la orden al linesJson, la máquina no se pierde", () => {
+test("de la línea de la orden al linesJson, la máquina no se pierde (servicio con Proyecto)", () => {
+  // `inventariable` lo pone `conTipoDeArticulo` con el Item.Type de BC justo antes
+  // de escribir; acá se simula un servicio (no inventario), que sí va con Proyecto.
   const { lines } = payloadReplaceLines(lineasOrdenParaBc([
-    lineaApp({ maquinaNo: "MAQ00017", maquinaNombre: "EXCAVADORA CAT 320" }),
-  ]));
+    lineaApp({ maquinaNo: "MAQ00017", maquinaNombre: "EXCAVADORA CAT 320", proyecto: "MAQ", taskNo: "CMAQ" }),
+  ]).map((l) => ({ ...l, inventariable: false })));
+  assert.equal(lines[0].jobNo, "MAQ");
   assert.equal(lines[0].maquinaNo, "MAQ00017");
   // Y así es como sale en el body real: `linesJson` es un STRING con el JSON escapado.
   assert.match(JSON.stringify({ lines }), /"maquinaNo":"MAQ00017"/);
