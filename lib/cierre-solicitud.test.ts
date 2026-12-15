@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  MAX_NOTA, MSG_MOTIVO_CIERRE, PREFIJO_CIERRE,
-  comentarioSinMarcasInternas, componerNotaCierre, detalleDeCierre, lineaCancelada,
-  motivoDeCierre, motivoObligatorio, quitarNotaCierre, segmentosDeNota,
+  MAX_MOTIVO_DEVOLUCION, MAX_NOTA, MSG_MOTIVO_CIERRE, PREFIJO_CIERRE,
+  comentarioSinMarcasInternas, componerNotaCierre, componerNotaDevolucion, detalleDeCierre,
+  exigirLargoComentario, lineaCancelada, motivoDeCierre, motivoObligatorio, quitarNotaCierre, segmentosDeNota,
 } from "./cierre-solicitud.ts";
+import { motivoDevolucion } from "./helpers.ts";
 
 // --- la regla dura: nunca se cierra sin decir por qué -------------------------
 // Es el único requisito que David enunció explícito ("SIEMPRE poner una nota del
@@ -64,6 +65,61 @@ test("quitarNotaCierre: deshacer el cierre saca su encabezado y deja lo demás",
   // Sin cierre en la nota, no toca nada (reabrir dos veces es inofensivo).
   assert.equal(quitarNotaCierre("Tapia prefabricada"), "Tapia prefabricada");
   assert.equal(quitarNotaCierre(undefined), "");
+});
+
+// --- la nota al devolver ------------------------------------------------------
+// Se comprueba con `motivoDevolucion`, que es lo que lee la bandeja: lo que importa no
+// es el largo de la nota sino que el motivo se pueda leer del otro lado.
+
+const MOTIVO = "la medida no coincide con el plano";
+const doceLineas = Array.from({ length: 12 }, (_, i) => `TUBO ESTRUCTURAL GALVANIZADO 100X50MM CAL ${i + 10}`);
+
+test("componerNotaDevolucion: los dos formatos de siempre, sin cambios", () => {
+  assert.equal(componerNotaDevolucion({ motivo: MOTIVO, notaPrevia: "Tapia" }), `↩ Devuelto: ${MOTIVO} · Tapia`);
+  assert.equal(componerNotaDevolucion({ motivo: MOTIVO }), `↩ Devuelto: ${MOTIVO}`);
+  assert.equal(componerNotaDevolucion({ motivo: MOTIVO, notaPrevia: null }), `↩ Devuelto: ${MOTIVO}`);
+  assert.equal(
+    componerNotaDevolucion({ motivo: MOTIVO, notaPrevia: "Tapia", nombres: ["CEMENTO", "VARILLA #3"] }),
+    `↩ Devuelta(s): CEMENTO; VARILLA #3 — ${MOTIVO} · Tapia`,
+  );
+});
+
+test("componerNotaDevolucion: con un comentario previo de 500 entra en la columna y el motivo queda entero", () => {
+  const nota = componerNotaDevolucion({ motivo: MOTIVO, notaPrevia: "y".repeat(500) });
+  assert.equal(nota.length, MAX_NOTA);
+  assert.equal(motivoDevolucion(nota), MOTIVO);
+});
+
+test("componerNotaDevolucion: con muchas líneas se acortan los nombres, nunca el motivo", () => {
+  const nota = componerNotaDevolucion({ motivo: MOTIVO, notaPrevia: "comentario", nombres: doceLineas });
+  assert.ok(nota.length <= MAX_NOTA);
+  assert.equal(motivoDevolucion(nota), MOTIVO);
+  // Los nombres que salen van enteros, y la cuenta cierra con los que faltan.
+  const [, lista, faltan] = /^↩ Devuelta\(s\): (.*); y (\d+) más — /.exec(nota)!;
+  const visibles = lista.split("; ");
+  assert.deepEqual(visibles, doceLineas.slice(0, visibles.length));
+  assert.equal(visibles.length + Number(faltan), 12);
+});
+
+test("componerNotaDevolucion: el motivo más largo que deja la pantalla entra entero en los dos formatos", () => {
+  const largo = "m".repeat(MAX_MOTIVO_DEVOLUCION);
+  for (const nombres of [undefined, doceLineas, ["N".repeat(250)]]) {
+    const nota = componerNotaDevolucion({ motivo: largo, notaPrevia: "y".repeat(500), nombres });
+    assert.ok(nota.length <= MAX_NOTA);
+    assert.equal(motivoDevolucion(nota), largo);
+  }
+});
+
+test("componerNotaDevolucion: un motivo de más de 500 (llamada directa a la API) no desborda", () => {
+  assert.equal(componerNotaDevolucion({ motivo: "m".repeat(900) }).length, MAX_NOTA);
+  assert.equal(componerNotaDevolucion({ motivo: "m".repeat(900), nombres: doceLineas }).length, MAX_NOTA);
+});
+
+test("exigirLargoComentario: 500 pasa; con más dice cuánto sobra", () => {
+  exigirLargoComentario("x".repeat(500));
+  exigirLargoComentario(undefined);
+  exigirLargoComentario(null);
+  assert.throws(() => exigirLargoComentario("x".repeat(620)), /tiene 620 caracteres y el máximo es 500: le sobran 120/);
 });
 
 // --- lo que ve el PROVEEDOR ---------------------------------------------------

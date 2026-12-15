@@ -10,6 +10,7 @@ import { useStore } from "@/lib/store";
 import { useVolver } from "@/lib/use-volver";
 import { useVariantes } from "@/lib/use-variantes";
 import { codigoDeItem } from "@/lib/unidad";
+import { MAX_MOTIVO_DEVOLUCION } from "@/lib/cierre-solicitud";
 import { cuenta, formatDate, num, pedidoBadge, pedidoLineaPendiente, recibidoDeLineaPedido, destinoCodigo, destinoLabel, tipoSolicitudBadge, esConsumoDirecto, claseDestinoSolicitud, destinoSolicitudBadge, almacenesDeSolicitud, puedeDevolverLinea, motivoNoDevolver, ordenesDeLineaPedido, estadoDeDevolucion, correccionDeSolicitud, ordenDeDevolucion, numeroOrden, motivoDeCierreSolicitud, comentarioDeSolicitud, repartoDeSolicitud, ordenBadge } from "@/lib/helpers";
 
 // Por qué se archiva una solicitud, en las palabras del oficio. Es un Select y no
@@ -642,7 +643,7 @@ export default function ProveeduriaPedidoDetallePage() {
               </tbody>
             </table>
           </div>
-          <Textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo de la devolución…" rows={3} style={{ width: "100%" }} />
+          <Textarea value={motivo} maxLength={MAX_MOTIVO_DEVOLUCION} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo de la devolución…" rows={3} style={{ width: "100%" }} />
         </Modal>
       )}
     </>

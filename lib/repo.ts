@@ -4,7 +4,7 @@ import { unidadCorregida, codigoDeItem } from "./unidad.ts";
 import { componerNotaRevision, DETALLE_EN_REVISION, detalleJuntaRecepciones, detalleNoLlego, etiquetaInterna, esTipoDevolucion, esTipoEdicion, juntarLineasDeRecepcion, leerNotaRevision, MARCA_DESDE_REVISION, MOV_RECEPCION_JUNTADA, MOV_RECEPCION_NO_LLEGO, motivoRestoDeFactura, ordenDeDetalleDevolucion, partirRecepcionPorFactura, repartirTotalRecepcion, type CantidadFacturada } from "./helpers.ts";
 import { resumirCambiosDeLineas } from "./cambios-orden.ts";
 import { MOV_PRECIO_CORREGIDO } from "./corregir-precio.ts";
-import { componerNotaCierre, detalleDeCierre, lineaCancelada, motivoObligatorio, quitarNotaCierre } from "./cierre-solicitud.ts";
+import { MAX_NOTA, componerNotaCierre, componerNotaDevolucion, detalleDeCierre, exigirLargoComentario, lineaCancelada, motivoObligatorio, quitarNotaCierre } from "./cierre-solicitud.ts";
 import { envioDeSello, leerSello, MOV_DESHECHO, MOV_ENVIADA, MOV_PDF, SELLO_SEP, type Sello } from "./envio-proveedor.ts";
 import { MARCA_CORRECCION_INGENIERO } from "./aprobacion-automatica.ts";
 import type { UnidadCompraItem } from "./bc.ts";
@@ -404,6 +404,7 @@ export interface NewPedidoDB {
 }
 
 export async function createPedido(input: NewPedidoDB): Promise<number> {
+  exigirLargoComentario(input.notas);
   const pool = await getPool();
   const idBorrador = await idDeEstado("borrador");
   const tx = new sql.Transaction(pool);
@@ -459,6 +460,7 @@ export async function createPedido(input: NewPedidoDB): Promise<number> {
 export interface EditPedidoDB extends NewPedidoDB { id: number; }
 
 export async function updatePedido(input: EditPedidoDB): Promise<void> {
+  exigirLargoComentario(input.notas);
   const pool = await getPool();
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -529,8 +531,7 @@ export async function setPedidoEstado(id: number, estado: string, usuario: strin
   // ambas apps (Proveeduría e Ingeniería/Producción, que comparten esta tabla).
   let setNota = "";
   if (motivo && estado === "devuelto") {
-    const prevNota = prev.recordset[0]?.notaCreador ?? "";
-    req.input("nota", sql.NVarChar(sql.MAX), `↩ Devuelto: ${motivo}${prevNota ? ` · ${prevNota}` : ""}`);
+    req.input("nota", sql.NVarChar(MAX_NOTA), componerNotaDevolucion({ motivo, notaPrevia: prev.recordset[0]?.notaCreador }));
     setNota = ", notaCreador=@nota";
   }
   await req.query(`UPDATE dbo.PedidoCompra SET idEstado=@e, fechaModificacion=getdate(), modificadoPor=@u${setNota} WHERE idPedidoCompra=@id`);
@@ -645,11 +646,10 @@ async function marcarLineasDevueltasTx(tx: sql.Transaction, o: {
   // canal que la app de Producción ya muestra hoy (la bandeja de Devoluciones y el
   // detalle del ingeniero la leen de ahí). Sin esto, una devolución parcial no la
   // ve nadie del otro lado hasta que esa app lea el estado por línea.
-  const encabezado = o.pedidoDevuelto ? `↩ Devuelto: ${o.motivo}` : `↩ Devuelta(s): ${o.nombres.join("; ")} — ${o.motivo}`;
-  const nota = `${encabezado}${o.notaPrevia ? ` · ${o.notaPrevia}` : ""}`.slice(0, 500);
+  const nota = componerNotaDevolucion({ motivo: o.motivo, notaPrevia: o.notaPrevia, nombres: o.pedidoDevuelto ? undefined : o.nombres });
   const reqCab = pedirTx(tx)
     .input("id", sql.Int, o.idPedido).input("u", sql.NVarChar(100), o.usuario)
-    .input("nota", sql.NVarChar(500), nota);
+    .input("nota", sql.NVarChar(MAX_NOTA), nota);
   let setEstado = "";
   if (o.pedidoDevuelto) { reqCab.input("e", sql.Int, idDevuelto); setEstado = "idEstado=@e, "; }
   await reqCab.query(`UPDATE dbo.PedidoCompra SET ${setEstado}notaCreador=@nota, fechaModificacion=getdate(), modificadoPor=@u WHERE idPedidoCompra=@id`);
