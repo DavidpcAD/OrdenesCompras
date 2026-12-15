@@ -11,7 +11,7 @@ import * as seed from "./seed";
 import { componerNotaRevision, DETALLE_EN_REVISION, detalleJuntaRecepciones, detalleNoLlego, MOV_RECEPCION_NO_LLEGO, devolverPendienteAPedidos, juntarLineasDeRecepcion, leerNotaRevision, MOV_RECEPCION_JUNTADA, esLineaRecibible, lineasDeRecepcion, MARCA_DESDE_REVISION, motivoRestoDeFactura, nextNumero, nowISO, ordenEstaCompleta, ordenTotalConIva, partirRecepcionPorFactura, PERSONA_POR_ROL, repartirTotalRecepcion, todayISO, type CantidadFacturada } from "./helpers";
 import { aprobacionAutomatica, MOV_APROBACION_AUTOMATICA, USUARIO_APROBACION_AUTOMATICA } from "./aprobacion-automatica.ts";
 import { detalleCorreccion, ordenConPrecios, validarCorreccionPrecio } from "./corregir-precio.ts";
-import { componerNotaCierre, detalleDeCierre, lineaCancelada, motivoObligatorio, quitarNotaCierre } from "./cierre-solicitud.ts";
+import { componerNotaCierre, componerNotaDevolucion, detalleDeCierre, lineaCancelada, motivoObligatorio, quitarNotaCierre } from "./cierre-solicitud.ts";
 import { api, setEtagBootstrap, USE_API as USE_API_BUILD, type CursoresLote } from "./api";
 import { unirPorId } from "./lotes";
 import { CLAVE_CACHE_BOOTSTRAP, borrarCacheBootstrap, leerCache, serializarCache } from "./cache-bootstrap";
@@ -1250,7 +1250,7 @@ export function StoreProvider({ children, useApi }: { children: React.ReactNode;
             // registrado que HUBO devolución, para poder decir después "ya la
             // corrigieron" cuando el ingeniero le quite la marca a la línea.
             devolucion: { fecha: new Date().toISOString(), motivo, lineas: nombres.join("; "), usuario: persona },
-            ...(todo ? { estado: "devuelto" as Pedido["estado"], notas: motivo ? `↩ Devuelto: ${motivo}${p.notas ? ` · ${p.notas}` : ""}` : p.notas } : {}),
+            ...(todo ? { estado: "devuelto" as Pedido["estado"], notas: motivo ? componerNotaDevolucion({ motivo, notaPrevia: p.notas }) : p.notas } : {}),
           } : p)),
           movimientos: [mov, ...d.movimientos],
           notificaciones: [notif, ...d.notificaciones],

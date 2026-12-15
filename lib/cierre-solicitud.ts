@@ -119,6 +119,65 @@ export function quitarNotaCierre(notas?: string): string {
   return segs.filter((_, n) => n !== i).join(SEP).slice(0, MAX_NOTA);
 }
 
+/* ---- La nota al DEVOLVER -------------------------------------------------------
+   Comparte columna, tope y separador con el cierre, y por eso vive acá. Los dos
+   formatos los leen las dos apps (`motivoDevolucion` en helpers.ts y su par en
+   Producción), así que NO se cambian:
+
+       ↩ Devuelto: <motivo>                       la solicitud entera
+       ↩ Devuelta(s): <líneas> — <motivo>         algunas líneas
+
+   Lo que no puede faltar es el MOTIVO, que es lo que el ingeniero tiene que corregir.
+   El recorte a secas cortaba por la cola, y ahí es donde está: al devolver 12 líneas
+   los nombres solos pasaban de 500 y la bandeja mostraba una lista de materiales sin
+   decir por qué. Ahora, si no entra todo, se acortan los NOMBRES ("…; y 7 más") y
+   después el comentario previo. La lista completa queda siempre en dbo.Movimiento.
+   -------------------------------------------------------------------------------- */
+
+/** Lo que se deja escribir en el motivo: con esto siempre entra entero en la nota. */
+export const MAX_MOTIVO_DEVOLUCION = 400;
+
+/** Los nombres que entren ENTEROS en `espacio`, y cuántos quedaron afuera. */
+function nombresQueEntran(nombres: string[], espacio: number): string {
+  const todos = nombres.join("; ");
+  if (todos.length <= espacio) return todos;
+  for (let n = nombres.length - 1; n > 0; n--) {
+    const t = `${nombres.slice(0, n).join("; ")}; y ${nombres.length - n} más`;
+    if (t.length <= espacio) return t;
+  }
+  return `${nombres.length} línea(s)`;
+}
+
+/**
+ * La nota del pedido después de devolverlo. Sin `nombres` es la solicitud entera; con
+ * ellos, solo esas líneas. Nunca pasa de MAX_NOTA.
+ */
+export function componerNotaDevolucion(
+  o: { motivo: string; notaPrevia?: string | null; nombres?: string[] },
+): string {
+  const motivo = o.motivo.trim();
+  const previa = (o.notaPrevia ?? "").trim();
+  let encabezado = `↩ Devuelto: ${motivo}`;
+  if (o.nombres?.length) {
+    const antes = "↩ Devuelta(s): ", despues = ` — ${motivo}`;
+    encabezado = `${antes}${nombresQueEntran(o.nombres, MAX_NOTA - antes.length - despues.length)}${despues}`;
+  }
+  return `${encabezado}${previa ? `${SEP}${previa}` : ""}`.slice(0, MAX_NOTA);
+}
+
+/**
+ * El comentario al CREAR o EDITAR una solicitud. Acá no se recorta: lo está escribiendo
+ * una persona y perderle el final sin avisar es peor que pedirle que lo acorte. Sin
+ * esto SQL Server rechaza el parámetro (error 8016) y la pantalla dice "la base no
+ * contestó", que manda a reintentar algo que va a fallar siempre.
+ */
+export function exigirLargoComentario(notas?: string | null): void {
+  const largo = (notas ?? "").length;
+  if (largo > MAX_NOTA) {
+    throw new Error(`El comentario tiene ${largo} caracteres y el máximo es ${MAX_NOTA}: le sobran ${largo - MAX_NOTA}. Acortalo y guardá de nuevo.`);
+  }
+}
+
 export interface ResumenCierre {
   /** Descripciones de las líneas que quedaron sin comprar. */
   nombres: string[];
