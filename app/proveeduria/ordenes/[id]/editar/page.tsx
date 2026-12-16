@@ -195,10 +195,29 @@ export default function EditarOrdenPage() {
   // El cargo nuevo arranca SIN tipo a propósito: sin Item Charge BC no lo acepta, y
   // uno puesto por defecto ("flete") pasaría sin que nadie lo eligiera. El método de
   // reparto es el que ya usan los otros cargos de la orden (BC: Amount si no hay).
-  const addCargo = () => setCargoRows((cs) => [...cs, {
-    key: `c-${uid()}`, chargeNo: "", descripcion: "", cantidad: "1", precio: "", iva: "13", unidad: "UND",
+  const addCargo = (key = `c-${uid()}`) => setCargoRows((cs) => [...cs, {
+    key, chargeNo: "", descripcion: "", cantidad: "1", precio: "", iva: "13", unidad: "UND",
     chargeMethod: cs.find((c) => c.chargeMethod)?.chargeMethod,
   }]);
+  // El mismo botón también va ARRIBA, junto al buscador de artículos: con 16 líneas el
+  // del pie queda tres pantallas abajo, y quien busca "servicio de corte" lo busca
+  // donde se agregan las líneas. Como el cargo entra al final de la tabla, desde
+  // arriba hay que llevar a la persona hasta él; si no, parece que no pasó nada.
+  const cargoPorMostrar = useRef<string | null>(null);
+  const addCargoDesdeArriba = () => {
+    const key = `c-${uid()}`;
+    cargoPorMostrar.current = key;
+    addCargo(key);
+  };
+  useEffect(() => {
+    const key = cargoPorMostrar.current;
+    if (!key) return;
+    cargoPorMostrar.current = null;
+    const fila = document.getElementById(`cargo-${key}`);
+    fila?.scrollIntoView({ block: "center" });
+    // Al tipo, que es lo primero que hay que elegir (es el primer botón de la fila).
+    fila?.querySelector("button")?.focus({ preventScroll: true });
+  }, [cargoRows]);
   // La descripción sigue al tipo: es la del Item Charge en BC.
   const elegirTipoCargo = (k: string, no: string) => {
     const ic = itemCharges.find((x) => x.no === no);
@@ -913,6 +932,8 @@ export default function EditarOrdenPage() {
             </div>
             <div><label className="ds-label ds-muted" style={{ display: "block", marginBottom: 4 }}>Precio</label><Input type="number" min={0} value={qaPrecio} onChange={(e) => setQaPrecio(e.target.value)} placeholder="0" style={{ width: 110 }} />{qaRef ? <div className="ds-body-sm ds-muted" style={{ marginTop: 2 }}>últ. compra {money(qaRef.precio, monedaApp(qaRef.moneda))}{qaRef.unidad ? ` / ${qaRef.unidad}` : ""}</div> : null}</div>
             <Button variant="outline" onClick={agregarLinea} disabled={!qaCode || !(Number(qaQty) > 0)}>+ Agregar línea</Button>
+            <Button variant="outline" onClick={addCargoDesdeArriba}
+              title="Flete, servicio de corte, impuestos de exterior… van como cargo de producto, no como artículo. Se agrega al final de la tabla.">+ Agregar cargo</Button>
           </div>
           <div className="ds-table-wrap" style={{ boxShadow: "none" }}>
             <table className="ds-table">
@@ -1041,7 +1062,7 @@ export default function EditarOrdenPage() {
                 {cargoRows.map((c, i) => {
                   const ccNombre = c.cc ? nombreObra(c.cc) : "";
                   return (
-                    <tr key={c.key} className="fila-cargo">
+                    <tr key={c.key} id={`cargo-${c.key}`} className="fila-cargo">
                       <td>
                         <div className="row gap-2" style={{ alignItems: "center", minWidth: 220, maxWidth: 360 }}>
                           <Badge tone="yellow">Cargo</Badge>
@@ -1113,7 +1134,7 @@ export default function EditarOrdenPage() {
             <span className="ds-body-sm ds-muted" style={{ flex: "1 1 320px" }}>
               Cargos de producto: flete, servicio de corte, impuestos de exterior… Business Central los reparte entre las líneas al registrar la factura.
             </span>
-            <Button variant="outline" size="sm" onClick={addCargo}>+ Agregar cargo</Button>
+            <Button variant="outline" size="sm" onClick={() => addCargo()}>+ Agregar cargo</Button>
           </div>
         </Card>
 
