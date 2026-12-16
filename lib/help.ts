@@ -171,6 +171,7 @@ const ORDEN_EDITAR: HelpEntry = {
     "Agregá o quitá líneas y corregí cantidades y precios.",
     "Con “+ De solicitudes” le sumás a esta orden líneas de solicitud que quedaron pendientes por ordenar (la que faltó de esta misma solicitud, o material de otra que se le pueda sumar al proveedor).",
     "Con “Agregar artículo suelto” metés un material del catálogo que nadie solicitó (la orden se reabrió y le falta una línea, por ejemplo). Esa línea queda marcada como Manual y no descuenta saldo de ninguna solicitud.",
+    "El flete, el servicio de corte o los impuestos de exterior van con “+ Agregar cargo”, no como artículo: elegí el tipo y poné cantidad y precio. Queda al final de la tabla.",
     "En la columna Destino, tocá “Cambiar obra/tarea” (o “Asignar obra”) para corregir a qué obra se carga la línea y con qué tarea. Con obra, el material entra al almacén de la obra y, al registrarlo Bodega, se liquida solo a la tarea, como una boleta; sin obra entra al almacén de recepción.",
     "Revisá el total; guardá los cambios.",
     "Cuando esté lista, enviala a aprobación.",
