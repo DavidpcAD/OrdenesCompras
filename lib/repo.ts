@@ -1579,7 +1579,10 @@ export async function createOrden(input: NewOrdenDB): Promise<number> {
         .input("vatPct", sql.Decimal(9, 4), l.ivaPct)
         .input("lineDiscountPct", sql.Decimal(9, 4), l.descuentoPct ?? 0)
         .input("jobNo", sql.NVarChar(20), l.jobNo ?? null)
-        .input("taskNo", sql.NVarChar(15), l.taskNo ?? null)
+        // "Job Task No." es Code[20] en BC. Con 15, una actividad como "MANTENIMIENTO
+        // GENERA" tumbaba el guardado (error 8016). La columna la ensancha la migración
+        // 2026-12-16_tarea_bc_20_caracteres.sql de Produccion.
+        .input("taskNo", sql.NVarChar(20), l.taskNo ?? null)
         .input("creadoPor", sql.NVarChar(100), input.usuario)
         .input("chargeNo", sql.NVarChar(40), l.chargeNo ?? null)
         .input("chargeMethod", sql.NVarChar(20), l.chargeMethod ?? null)
@@ -1706,7 +1709,7 @@ export async function updateOrden(id: number, input: UpdateOrdenDB) {
         .input("vatPct", sql.Decimal(9, 4), l.ivaPct)
         .input("lineDiscountPct", sql.Decimal(9, 4), l.descuentoPct ?? 0)
         .input("jobNo", sql.NVarChar(20), l.jobNo ?? null)
-        .input("taskNo", sql.NVarChar(15), l.taskNo ?? null)
+        .input("taskNo", sql.NVarChar(20), l.taskNo ?? null)
         .input("creadoPor", sql.NVarChar(100), input.usuario)
         .input("chargeNo", sql.NVarChar(40), l.chargeNo ?? null)
         .input("chargeMethod", sql.NVarChar(20), l.chargeMethod ?? null)
