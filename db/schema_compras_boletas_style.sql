@@ -69,7 +69,7 @@ CREATE TABLE [dbo].[PedidoCompra](
 	[proyecto] [nvarchar](150) NULL,
 	[solicitante] [nvarchar](100) NULL,
 	[prioridad] [nvarchar](20) NULL,
-	[taskNo] [nvarchar](15) NULL,
+	[taskNo] [nvarchar](20) NULL,
 	[notaCreador] [nvarchar](500) NULL,             -- observaciones PARA EL PROVEEDOR (salen en el PDF)
 	[notaInterna] [nvarchar](500) NULL,            -- comentario de Proveeduría PARA EL APROBADOR (nunca sale en el PDF)
 	[notaAprobador] [nvarchar](250) NULL,           -- lo que escribe EL APROBADOR (par de aprobadoPor/fechaAprobado)
@@ -112,7 +112,7 @@ CREATE TABLE [dbo].[PedidoCompraDet](
 	[lineNum] [int] NULL,
 	[descripcion] [nvarchar](250) NULL,
 	[notaCreador] [nvarchar](255) NULL,
-	[taskNo] [nvarchar](15) NULL,
+	[taskNo] [nvarchar](20) NULL,
 	[obra] [nvarchar](50) NULL,                    -- destino por línea (material)
 	[maquinaNo] [nvarchar](20) NULL,               -- destino por línea (repuesto)
 	[quantitySolicitado] [decimal](18, 4) NULL,
@@ -228,7 +228,7 @@ CREATE TABLE [dbo].[OrdenCompraDet](
 	[variantCode] [nvarchar](20) NULL,
 	[unitOfMeasureCode] [nvarchar](20) NULL,
 	[locationCode] [nvarchar](20) NULL,
-	[taskNo] [nvarchar](15) NULL,
+	[taskNo] [nvarchar](20) NULL,
 	[quantity] [decimal](18, 4) NULL,
 	[quantityRecibida] [decimal](18, 4) NULL,
 	[quantityFacturada] [decimal](18, 4) NULL,
@@ -343,7 +343,7 @@ CREATE TABLE [dbo].[RecepcionCompraDet](
 	[variantCode] [nvarchar](20) NULL,
 	[unitOfMeasureCode] [nvarchar](20) NULL,
 	[locationCode] [nvarchar](20) NULL,
-	[taskNo] [nvarchar](15) NULL,
+	[taskNo] [nvarchar](20) NULL,
 	[quantityRecibida] [decimal](18, 4) NULL,
 	[precioFactura] [decimal](18, 4) NULL,         -- precio unitario que trae la factura (para verificar vs orden)
 	[importeAsignadoFlete] [decimal](18, 2) NULL,
